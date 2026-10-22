@@ -45,6 +45,14 @@ public class AvniEncounterRepository extends BaseAvniRepository {
         return responseEntity.getBody();
     }
 
+    // Sends only these observations, keyed by concept name. A null value removes that observation.
+    public GeneralEncounter patch(String uuid, Map<String, Object> observations) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("observations", observations);
+        ResponseEntity<GeneralEncounter> responseEntity = avniHttpClient.patch(String.format("/api/encounter/%s", uuid), body, GeneralEncounter.class);
+        return responseEntity.getBody();
+    }
+
     public GeneralEncountersResponse getGeneralEncounters(@NonNull Date lastModifiedDateTime) {
         Map<String, String> queryParams = Map.of(
                 "lastModifiedDateTime", FormatAndParseUtil.toISODateTimeString(lastModifiedDateTime),
@@ -59,6 +67,39 @@ public class AvniEncounterRepository extends BaseAvniRepository {
                 "encounterType", encounterType,
                 "lastModifiedDateTime", FormatAndParseUtil.toISODateTimeString(lastModifiedDateTime),
                 "size", "10");
+        ResponseEntity<GeneralEncountersResponse> responseEntity = avniHttpClient.get("/api/encounters", queryParams, GeneralEncountersResponse.class);
+        return responseEntity.getBody();
+    }
+
+    public static final int MAX_PAGE_SIZE = 1000;
+
+    // Sends no "now": the server then reads up to 10 seconds ago, leaving room for transactions still committing.
+    // The cursor is formatted like every Avni date in this service: the JVM's wall-clock with a Z, which sends back
+    // a getLastModifiedDate() value exactly as the server gave it.
+    public GeneralEncountersResponse getGeneralEncounters(@NonNull Date lastModifiedDateTime, @NonNull String encounterType, int pageSize) {
+        if (pageSize < 1 || pageSize > MAX_PAGE_SIZE)
+            throw new IllegalArgumentException(String.format("Page size must be from 1 to %d, was %d", MAX_PAGE_SIZE, pageSize));
+        Map<String, String> queryParams = Map.of(
+                "encounterType", encounterType,
+                "lastModifiedDateTime", FormatAndParseUtil.toISODateTimeString(lastModifiedDateTime),
+                "size", String.valueOf(pageSize));
+        ResponseEntity<GeneralEncountersResponse> responseEntity = avniHttpClient.get("/api/encounters", queryParams, GeneralEncountersResponse.class);
+        return responseEntity.getBody();
+    }
+
+    // One page of a fixed window: changed strictly after lastModifiedDateTime and strictly before now, ordered by time
+    // and then the server's row id. Pages count from 0. Both times use the same convention as the cursor above.
+    public GeneralEncountersResponse getGeneralEncounters(@NonNull Date lastModifiedDateTime, @NonNull Date now, @NonNull String encounterType, int pageSize, int pageNumber) {
+        if (pageSize < 1 || pageSize > MAX_PAGE_SIZE)
+            throw new IllegalArgumentException(String.format("Page size must be from 1 to %d, was %d", MAX_PAGE_SIZE, pageSize));
+        if (pageNumber < 0)
+            throw new IllegalArgumentException(String.format("Page number must be 0 or more, was %d", pageNumber));
+        Map<String, String> queryParams = Map.of(
+                "encounterType", encounterType,
+                "lastModifiedDateTime", FormatAndParseUtil.toISODateTimeString(lastModifiedDateTime),
+                "now", FormatAndParseUtil.toISODateTimeString(now),
+                "size", String.valueOf(pageSize),
+                "page", String.valueOf(pageNumber));
         ResponseEntity<GeneralEncountersResponse> responseEntity = avniHttpClient.get("/api/encounters", queryParams, GeneralEncountersResponse.class);
         return responseEntity.getBody();
     }

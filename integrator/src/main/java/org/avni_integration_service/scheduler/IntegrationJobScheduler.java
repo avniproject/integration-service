@@ -17,6 +17,12 @@ import org.avni_integration_service.lahi.job.AvniLahiFullErrorJob;
 import org.avni_integration_service.lahi.job.AvniLahiMainJob;
 import org.avni_integration_service.rwb.config.RwbConfig;
 import org.avni_integration_service.rwb.job.AvniRwbMainJob;
+import org.avni_integration_service.tanuh.config.TanuhConfig;
+import org.avni_integration_service.tanuh.job.AvniTanuhErrorJob;
+import org.avni_integration_service.tanuh.job.AvniTanuhMainJob;
+import org.avni_integration_service.wati.config.WatiConfig;
+import org.avni_integration_service.wati.job.AvniWatiErrorJob;
+import org.avni_integration_service.wati.job.AvniWatiMainJob;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -47,6 +53,10 @@ public class IntegrationJobScheduler {
     private final AvniLahiMainJob avniLahiMainJob;
     private final AvniLahiFullErrorJob avniLahiFullErrorJob;
     private final AvniRwbMainJob avniRwbMainJob;
+    private final AvniWatiMainJob avniWatiMainJob;
+    private final AvniWatiErrorJob avniWatiErrorJob;
+    private final AvniTanuhMainJob avniTanuhMainJob;
+    private final AvniTanuhErrorJob avniTanuhErrorJob;
     private final AvniAmritMainJob avniAmritMainJob;
     private final AvniAmritFullErrorJob avniAmritFullErrorJob;
     private final TaskScheduler taskScheduler;
@@ -78,7 +88,10 @@ public class IntegrationJobScheduler {
                                    AvniLahiMainJob avniLahiMainJob, AvniLahiFullErrorJob avniLahiFullErrorJob,
                                    AvniAmritMainJob avniAmritMainJob, AvniAmritFullErrorJob avniAmritFullErrorJob,
                                    AvniBahmniMainJob avniBahmniMainJob, AvniBahmniFullErrorJob avniBahmniFullErrorJob,
-                                   AvniRwbMainJob avniRwbMainJob, TaskScheduler taskScheduler,
+                                   AvniRwbMainJob avniRwbMainJob, AvniWatiMainJob avniWatiMainJob,
+                                   AvniWatiErrorJob avniWatiErrorJob,
+                                   AvniTanuhMainJob avniTanuhMainJob, AvniTanuhErrorJob avniTanuhErrorJob,
+                                   TaskScheduler taskScheduler,
                                    IntegrationSystemConfigRepository integrationSystemConfigRepository, IntegrationSystemRepository integrationSystemRepository) {
         this.avniGoonjMainJob = avniGoonjMainJob;
         this.avniGoonjFullErrorJob = avniGoonjFullErrorJob;
@@ -87,6 +100,10 @@ public class IntegrationJobScheduler {
         this.avniPowerMainJob = avniPowerMainJob;
         this.avniPowerFullErrorJob = avniPowerFullErrorJob;
         this.avniRwbMainJob = avniRwbMainJob;
+        this.avniWatiMainJob = avniWatiMainJob;
+        this.avniWatiErrorJob = avniWatiErrorJob;
+        this.avniTanuhMainJob = avniTanuhMainJob;
+        this.avniTanuhErrorJob = avniTanuhErrorJob;
         this.avniLahiMainJob = avniLahiMainJob;
         this.avniLahiFullErrorJob = avniLahiFullErrorJob;
         this.avniAmritMainJob = avniAmritMainJob;
@@ -105,6 +122,8 @@ public class IntegrationJobScheduler {
         if (schedulePower()) activeModules.add("Power"); else skippedModules.add("Power");
         if (scheduleLahi()) activeModules.add("Lahi"); else skippedModules.add("Lahi");
         if (scheduleRwb()) activeModules.add("RWB"); else skippedModules.add("RWB");
+        if (scheduleWati()) activeModules.add("Wati"); else skippedModules.add("Wati");
+        if (scheduleTanuh()) activeModules.add("Tanuh"); else skippedModules.add("Tanuh");
         if (scheduleAmrit()) activeModules.add("Amrit"); else skippedModules.add("Amrit");
         if (scheduleGoonj()) activeModules.add("Goonj"); else skippedModules.add("Goonj");
         if (scheduleBahmni()) activeModules.add("Bahmni"); else skippedModules.add("Bahmni");
@@ -307,8 +326,94 @@ public class IntegrationJobScheduler {
     }
 
 
+    private boolean scheduleWati() {
+        logger.info("--- Wati Module ---");
+        List<IntegrationSystem> watiSystems = integrationSystemRepository.findAllBySystemType(IntegrationSystem.IntegrationSystemType.wati);
+        if (watiSystems.isEmpty()) {
+            logger.info("Wati: No integration systems found in DB");
+            return false;
+        }
+
+        boolean anyScheduled = false;
+        for (IntegrationSystem watiSystem : watiSystems) {
+            IntegrationSystemConfigCollection integrationSystemConfigs = integrationSystemConfigRepository.getInstanceConfiguration(watiSystem);
+            WatiConfig watiConfig = new WatiConfig(integrationSystemConfigs, watiSystem);
+
+            if (!isWatiEnvironmentValid(watiConfig)) {
+                continue;
+            }
+
+            String watiCron = integrationSystemConfigs.getMainScheduledJobCron();
+            String watiErrorCron = integrationSystemConfigs.getErrorScheduledJobCron();
+
+            if (CronExpression.isValidExpression(watiCron)) {
+                taskScheduler.schedule(() -> avniWatiMainJob.execute(watiConfig), new CronTrigger(watiCron));
+                logger.info(String.format("Wati [%s]: Main job SCHEDULED with cron: %s", watiSystem.getName(), watiCron));
+                anyScheduled = true;
+            } else {
+                logger.info(String.format("Wati [%s]: Main job SKIPPED - invalid cron: %s", watiSystem.getName(), watiCron));
+            }
+
+            if (CronExpression.isValidExpression(watiErrorCron)) {
+                taskScheduler.schedule(() -> avniWatiErrorJob.execute(watiConfig), new CronTrigger(watiErrorCron));
+                logger.info(String.format("Wati [%s]: Error job SCHEDULED with cron: %s", watiSystem.getName(), watiErrorCron));
+                anyScheduled = true;
+            } else {
+                logger.info(String.format("Wati [%s]: Error job SKIPPED - invalid cron: %s", watiSystem.getName(), watiErrorCron));
+            }
+        }
+        return anyScheduled;
+    }
+
+    private boolean scheduleTanuh() {
+        logger.info("--- Tanuh Module ---");
+        List<IntegrationSystem> tanuhSystems = integrationSystemRepository.findAllBySystemType(IntegrationSystem.IntegrationSystemType.tanuh);
+        if (tanuhSystems.isEmpty()) {
+            logger.info("Tanuh: No integration systems found in DB");
+            return false;
+        }
+
+        boolean anyScheduled = false;
+        for (IntegrationSystem tanuhSystem : tanuhSystems) {
+            IntegrationSystemConfigCollection integrationSystemConfigs = integrationSystemConfigRepository.getInstanceConfiguration(tanuhSystem);
+            TanuhConfig tanuhConfig = new TanuhConfig(integrationSystemConfigs, tanuhSystem);
+
+            if (!isTanuhEnvironmentValid(tanuhConfig)) {
+                continue;
+            }
+
+            String tanuhCron = integrationSystemConfigs.getMainScheduledJobCron();
+            String tanuhErrorCron = integrationSystemConfigs.getErrorScheduledJobCron();
+
+            if (CronExpression.isValidExpression(tanuhCron)) {
+                taskScheduler.schedule(() -> avniTanuhMainJob.execute(tanuhConfig), new CronTrigger(tanuhCron));
+                logger.info(String.format("Tanuh [%s]: Main job SCHEDULED with cron: %s", tanuhSystem.getName(), tanuhCron));
+                anyScheduled = true;
+            } else {
+                logger.info(String.format("Tanuh [%s]: Main job SKIPPED - invalid cron: %s", tanuhSystem.getName(), tanuhCron));
+            }
+
+            if (CronExpression.isValidExpression(tanuhErrorCron)) {
+                taskScheduler.schedule(() -> avniTanuhErrorJob.execute(tanuhConfig), new CronTrigger(tanuhErrorCron));
+                logger.info(String.format("Tanuh [%s]: Error job SCHEDULED with cron: %s", tanuhSystem.getName(), tanuhErrorCron));
+                anyScheduled = true;
+            } else {
+                logger.info(String.format("Tanuh [%s]: Error job SKIPPED - invalid cron: %s", tanuhSystem.getName(), tanuhErrorCron));
+            }
+        }
+        return anyScheduled;
+    }
+
     private boolean isRwbEnvironmentValid(RwbConfig rwbConfig) {
         return validateEnvironment(rwbConfig.getIntegrationSystem().getName(), rwbConfig.getEnvironment());
+    }
+
+    private boolean isWatiEnvironmentValid(WatiConfig watiConfig) {
+        return validateEnvironment(watiConfig.getIntegrationSystem().getName(), watiConfig.getEnvironment());
+    }
+
+    private boolean isTanuhEnvironmentValid(TanuhConfig tanuhConfig) {
+        return validateEnvironment(tanuhConfig.getIntegrationSystem().getName(), tanuhConfig.getEnvironment());
     }
 
     private boolean isGoonjEnvironmentValid(GoonjConfig goonjConfig) {

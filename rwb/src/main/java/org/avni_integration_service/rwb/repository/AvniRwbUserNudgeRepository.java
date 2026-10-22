@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class AvniRwbUserNudgeRepository {
+    private static final Logger logger = Logger.getLogger(AvniRwbUserNudgeRepository.class);
+
     private final AvniMessageRepository avniMessageRepository;
     private final AvniQueryRepository avniQueryRepository;
     private final RwbContextProvider rwbContextProvider;
@@ -19,6 +21,20 @@ public class AvniRwbUserNudgeRepository {
         this.avniMessageRepository = avniMessageRepository;
         this.avniQueryRepository = avniQueryRepository;
         this.rwbContextProvider = rwbContextProvider;
+    }
+
+    public SendMessageResponse startFlow(NudgeUserRequestDTO dto, String flowId) {
+        logger.info(String.format("Starting flow %s for user %s", flowId, dto.getUserId()));
+        return avniMessageRepository.startFlowForContact(createFlowRequest(dto, flowId));
+    }
+
+    private StartFlowForContactRequest createFlowRequest(NudgeUserRequestDTO dto, String flowId) {
+        StartFlowForContactRequest request = new StartFlowForContactRequest();
+        request.setReceiverId(dto.getUserId());
+        request.setReceiverType(ReceiverType.User);
+        request.setFlowId(flowId);
+        request.setParameters(new String[]{dto.getUserName()});
+        return request;
     }
 
     public SendMessageResponse sendMessage(NudgeUserRequestDTO nudgeUserRequestDTO) {
@@ -32,7 +48,7 @@ public class AvniRwbUserNudgeRepository {
         manualMessageContract.setMessageTemplateId(rwbContextProvider.get().getMsgTemplateId());
         manualMessageContract.setParameters(new String[]{
                 nudgeUserRequestDTO.getUserName(), nudgeUserRequestDTO.getSinceNoOfDays(), nudgeUserRequestDTO.getWithinNoOfDays()});
-        manualMessageContract.setScheduledDateTime(new DateTime()); //set current date time
+        manualMessageContract.setScheduledDateTime(new DateTime());
         return manualMessageContract;
     }
 

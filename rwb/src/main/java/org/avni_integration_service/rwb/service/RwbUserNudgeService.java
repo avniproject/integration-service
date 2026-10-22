@@ -31,6 +31,20 @@ public class RwbUserNudgeService {
         this.rwbContextProvider = rwbContextProvider;
     }
 
+    public List<NudgeUserRequestDTO> getUsersForQuery(String queryName, String flowId) {
+        CustomQueryRequest customQueryRequest = new CustomQueryRequest(queryName, flowId);
+        CustomQueryResponse customQueryResponse = avniRwbUserNudgeRepository.executeCustomQuery(customQueryRequest);
+        logger.info(String.format("Query '%s' returned %d users", queryName, customQueryResponse.getTotal()));
+        return customQueryResponse.getData().stream().map(row ->
+                new NudgeUserRequestDTO(row.get(USER_ID_RESULT_COL_INDEX).toString(),
+                        row.get(USER_NAME_RESULT_COL_INDEX).toString()))
+                .collect(Collectors.toList());
+    }
+
+    public SendMessageResponse nudgeUser(NudgeUserRequestDTO nudgeUserRequestDTO, String flowId) {
+        return avniRwbUserNudgeRepository.startFlow(nudgeUserRequestDTO, flowId);
+    }
+
     public List<NudgeUserRequestDTO> getUsersThatHaveToReceiveNudge() {
         RwbConfig rwbConfig = rwbContextProvider.get();
         CustomQueryRequest customQueryRequest = new CustomQueryRequest(rwbConfig.getCustomQueryName(), Integer.parseInt(rwbConfig.getSinceNoOfDays()));
@@ -38,7 +52,7 @@ public class RwbUserNudgeService {
         logger.info(String.format("Custom Query returned %d number of users to nudge", customQueryResponse.getTotal()));
         return customQueryResponse.getData().stream().map(row ->
                 new NudgeUserRequestDTO(row.get(USER_ID_RESULT_COL_INDEX).toString(), row.get(USER_NAME_RESULT_COL_INDEX).toString(),
-                rwbConfig.getSinceNoOfDays(), rwbConfig.getWithinNoOfDays())).collect(Collectors.toList());
+                        rwbConfig.getSinceNoOfDays(), rwbConfig.getWithinNoOfDays())).collect(Collectors.toList());
     }
 
     public SendMessageResponse nudgeUser(NudgeUserRequestDTO nudgeUserRequestDTO) {
