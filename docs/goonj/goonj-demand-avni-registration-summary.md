@@ -13,12 +13,10 @@ decided.
 
 ```
   0. Dispatch Address must already be in Avni        [NEW — its own Avni subject, same
-     before a Data POC can pick one for a Demand       linking pattern as Demand. Location
-              │                                         = the District of choice, an
-              │                                         existing entry in Avni's own
-              │                                         hierarchy — no new location ever
-              │                                         needs to be created. Still open:
-              │                                         how it syncs in (question 4).]
+     before a Data POC can pick one for a Demand       linking pattern as Demand. Pulled
+              │                                         from Salesforce by this service,
+              │                                         read-only in Avni. Location =
+              │                                         District, like Demand itself.]
               ▼
   1. Data POC fills in and submits the Demand form
               │        (Avni webapp)
@@ -78,8 +76,9 @@ decided.
 - **Salesforce's new endpoint must be an "upsert"**, keyed on the Avni record's ID — makes repeat
   pushes safe, prevents duplicate codes.
 - **Duplicate checking happens in Salesforce**, not Avni.
-- **Dispatch Address will be its own Avni subject**, located by the District of choice — an
-  existing Avni location, so no location-creation question to solve (step 0).
+- **Dispatch Address will be its own Avni subject**, pulled from Salesforce and read-only in Avni,
+  located by District like Demand. On the Demand form, the Dispatch Address list shows only
+  addresses in the State the Data POC picked (step 0).
 
 ## Who's building what
 
@@ -89,8 +88,8 @@ decided.
 | Make it recognise repeat edits as the same Demand, not new ones (steps 3, 5) | Update the existing pull sync to match on the Avni source ID first (step 4); build the "keep editing until assigned" sync (step 5) |
 | Generate the Demand Code (step 3), and run duplicate checking | Build the three-layer lock that fires the moment a Demand is assigned (step 7) |
 | Confirm the missing picklists — Disaster Type, Target Community, Kit Type sub-types | Handle errors so a failed send retries instead of getting lost |
-| Make Salesforce reject a late edit after assignment, as a backstop (step 7) | Decide, with Goonj, how Dispatch Address gets into Avni (step 0) |
-| Weigh in on how Dispatch Address should sync | Keep the account/geography access rules working |
+| Make Salesforce reject a late edit after assignment, as a backstop (step 7) | Build the Dispatch Address pull from Salesforce (step 0) |
+| Build a read endpoint that lists Dispatch Addresses (`getDispatchAddresses`) | Keep the account/geography access rules working |
 | Deploy their endpoint first, before we deploy anything | Deploy second, after Salesforce; open registration last |
 
 Nothing works end to end until Goonj's endpoint exists — agree on this first.
@@ -110,7 +109,7 @@ Nothing works end to end until Goonj's endpoint exists — agree on this first.
 | 1 | **Who is building the Salesforce upsert endpoint, and by when?** | Goonj / SF | 🚩 Blocker — doesn't exist yet, longest lead time |
 | 2 | **What are the final picklists?** Disaster Type has no options; Target Community is partial; only 3 of 14 Kit Types (CFW, Marriage Kits, Vaapsi) have documented sub-types | Goonj | 🚩 Blocker — form and field mapping both depend on these |
 | 3 | **Who can void a Demand, and when?** Duplicates can be voided; deletion is barred once assigned | Both | Unclear if this is a Data POC action, Goonj-internal, or both |
-| 4 | As raised in the notes: *"Do we build an Integration workflow for Dispatch Address sync as well, Or if this doesnt change regularly, we can just do a bulk upload like we do for Locations?"* | Goonj / SF | Decides the sync build; no longer blocked on the location question |
+| 4 | ~~Dispatch Address: integration or bulk upload?~~ **Decided: pulled from Salesforce's API**, the same way Inventory is pulled today | — | Settled |
 
 **Already settled:**
 - The push's response is never depended on. What links an Avni-originated Demand to its Salesforce
@@ -120,6 +119,9 @@ Nothing works end to end until Goonj's endpoint exists — agree on this first.
   layers: Avni's form, this service, Salesforce's endpoint.
 - Dispatch Address's location is the **District of choice** — an existing Avni location. No new
   location ever needs to be created, so the earlier location-creation blocker no longer applies.
+  Block, Village, Street etc. are text fields, since Salesforce-pulled records stop at District.
+- The Demand also stays at District. Account isn't typed on the Demand — it fills in from the
+  chosen Dispatch Address. Avni stores the account name only; there is no Account ID.
 
 ## Rough estimate
 
