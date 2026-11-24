@@ -155,6 +155,23 @@ public class OralScreeningRecordTest {
     }
 
     @Test
+    public void aPhotoRowsOwnAiVerdictCountsWhenTheScreeningHasNoAssessmentGroup() {
+        GeneralEncounter s = screening("s9");
+        Map<String, Object> first = photoRow("https://s3/t/a.jpg", "No");
+        first.put("AI Verdict", "Suspicious");
+        Map<String, Object> second = photoRow("https://s3/t/b.jpg", "No");
+        second.put("AI Verdict", "Non-Suspicious");
+        s.addObservation(SPLIT_GROUP, rows(first, second));
+
+        Map<String, Object> record = OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), SIGN);
+
+        assertEquals(2, record.get("image_count"));
+        assertEquals(0, record.get("images_ai_missing"));
+        assertEquals(1, record.get("images_ai_only_suspicious"));
+        assertEquals(1, record.get("images_neither_suspicious"));
+    }
+
+    @Test
     public void aScreeningInTheFlatLayoutCountsItsPhotoSlots() {
         GeneralEncounter s = screening("s3");
         s.addObservation("Photo 1 (image)", "https://s3/t/p1.jpg");

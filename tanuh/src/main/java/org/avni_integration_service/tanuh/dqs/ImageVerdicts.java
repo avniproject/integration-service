@@ -32,8 +32,9 @@ final class ImageVerdicts {
     }
 
     // The photos are in "Take photos of all lesions and 1 photo without lesion" when it has any, else in "ORAL
-    // SCREENING"; the model's verdicts sit in "Image-wise AI Assessment", row i for photo i, with the legacy
-    // per-row "AI verdict" as a fallback. Screenings captured before the groups hold "Photo N (image)" slots.
+    // SCREENING"; the model's verdicts sit in "Image-wise AI Assessment", row i for photo i. When that row has none,
+    // the photo's own row is read for the legacy "AI verdict" and then for "AI Verdict", which screenings without
+    // the assessment group carry there. Screenings captured before the groups hold "Photo N (image)" slots.
     List<Image> ofScreening(GeneralEncounter screening) {
         List<Map<String, Object>> rows = Answers.rows(screening.getObservation(name(Concept.TAKE_PHOTOS)));
         if (rows.isEmpty()) rows = Answers.rows(screening.getObservation(name(Concept.GUIDED_PHOTOS)));
@@ -48,6 +49,7 @@ final class ImageVerdicts {
             if (worker == Verdict.MISSING) worker = verdict(row.get(name(Concept.HEALTH_WORKER_VERDICT)));
             Verdict ai = i < aiRows.size() ? verdict(aiRows.get(i).get(name(Concept.AI_VERDICT))) : Verdict.MISSING;
             if (ai == Verdict.MISSING) ai = verdict(row.get(name(Concept.AI_VERDICT_LEGACY)));
+            if (ai == Verdict.MISSING) ai = verdict(row.get(name(Concept.AI_VERDICT)));
             images.add(new Image(url, worker, ai));
         }
         return images;
