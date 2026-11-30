@@ -58,13 +58,36 @@ public class AvniHttpClient {
         try {
             logger.debug("%s %s".formatted(method.name(), uri.toString()));
             return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
-        } catch (HttpServerErrorException.InternalServerError | HttpClientErrorException.Unauthorized e) {
-            if (e.getMessage().contains("TokenExpiredException")) {
-                getAvniSession().clearAuthInformation();
-                return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
-            }
+        } catch (HttpClientErrorException.Unauthorized e) {
+            // Avni answers an expired login with a 401 that does not name the cause, so any 401 signs in again
+            logger.warn(String.format("Avni refused the login for %s %s, signing in again", method.name(), uri));
+            return exchangeAfterSigningInAgain(returnType, uri, method, json);
+        } catch (HttpServerErrorException.InternalServerError e) {
+            if (e.getMessage().contains("TokenExpiredException"))
+                return exchangeAfterSigningInAgain(returnType, uri, method, json);
             logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
             throw e;
+        } catch (Exception e) {
+            logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
+            throw e;
+        }
+    }
+
+    // Tried once more only. A sign-in that fails, or a 401 to a fresh login, is not a stale token, so it is thrown for
+    // the job to stop its run on: every later call would sign in again and fail the same way.
+    private <T> ResponseEntity<T> exchangeAfterSigningInAgain(Class<T> returnType, URI uri, HttpMethod method, String json) {
+        getAvniSession().clearAuthInformation();
+        HttpEntity<String> requestEntity;
+        try {
+            requestEntity = getRequestEntity(json);
+        } catch (RuntimeException e) {
+            throw new AvniLoginRefusedException(String.format("Signing in again failed for %s %s", method.name(), uri), e);
+        }
+        try {
+            return restTemplate.exchange(uri, method, requestEntity, returnType);
+        } catch (HttpClientErrorException.Unauthorized e) {
+            logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
+            throw new AvniLoginRefusedException(String.format("Avni refused %s %s after signing in again", method.name(), uri), e);
         } catch (Exception e) {
             logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
             throw e;

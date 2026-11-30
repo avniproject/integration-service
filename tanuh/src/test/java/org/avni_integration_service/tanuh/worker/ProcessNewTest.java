@@ -1,6 +1,7 @@
 package org.avni_integration_service.tanuh.worker;
 
 import org.avni_integration_service.tanuh.domain.TanuhConceptsFixture;
+import org.avni_integration_service.avni.client.AvniLoginRefusedException;
 import org.avni_integration_service.avni.domain.GeneralEncounter;
 import org.avni_integration_service.avni.domain.Subject;
 import org.avni_integration_service.avni.repository.AvniSubjectRepository;
@@ -184,6 +185,26 @@ public class ProcessNewTest {
         assertEquals(1, sent.get("s01"));
         assertEquals("QC Fail", encounters.screenings.get("s02").getObservation("QC status"));
         verify(model, times(3)).submit(any(), anyList(), any());
+    }
+
+    // #135: the run stops at the refused write, and the next run starts from the screening it stopped at.
+    @Test
+    public void aWriteAvniRefusesStopsTheRunAndTheNextRunCarriesOnFromThatScreening() {
+        addScreenings(3);
+        encounters.failNextPatchWith = new AvniLoginRefusedException("Avni refused PATCH after signing in again", null);
+
+        assertThrows(IllegalStateException.class, () -> worker.processNew());
+
+        assertEquals(Map.of("s01", 1), sent, "the screenings after the refused one are not sent");
+        assertTrue(encounters.patchedUuids.isEmpty());
+        assertTrue(savedCursors.isEmpty(), "the cursor stays before the screening it stopped at");
+
+        when(errorRecords.findByAvniEntityTypeAndEntityId(AvniEntityType.GeneralEncounter, "s01")).thenReturn(new ErrorRecord());
+        worker.processNew();
+
+        assertEquals(1, sent.get("s01"), "the refused screening waits for the retry job");
+        assertEquals(1, sent.get("s02"));
+        assertEquals(1, sent.get("s03"));
     }
 
     // A No is final: a screening that passed QC without photos is not sent, even once an edit adds them.
