@@ -675,6 +675,24 @@ public class ProcessScreeningTest {
         verify(alerts).screeningNeedsAPerson(eq("s1"), eq(TanuhAlerts.Reason.PHOTO_OUTSIDE_STORAGE), anyString());
     }
 
+    // A photo stored as a bare file name, as a phone leaves it when its upload did not finish, cannot be fetched by the
+    // data quality service. The screening is not sent to it: it fails QC and is marked not sent in one write, and a
+    // person is told. Such a screening waiting in the error queue is settled the same way on its retry.
+    @Test
+    public void aPhotoThatIsNotUploadedFailsQcWithoutBeingSent() throws Exception {
+        Map<String, Object> bare = row("0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg", "No");
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(
+                row("https://s3.ap-south-1.amazonaws.com/prod-user-media/tanuh_uat/s1-0.jpg", "No"), bare)));
+        dqsBuildsTheRecord();
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(s, true));
+
+        assertEquals(List.of(failVerdict()), encounters.patchBodies);
+        verify(downloader, never()).sign(anyString());
+        verifyNoInteractions(model, errors);
+        verify(alerts).screeningNeedsAPerson(eq("s1"), eq(TanuhAlerts.Reason.PHOTO_NOT_UPLOADED), contains("photo 2"));
+    }
+
     @Test
     public void aSentScreeningWithAPhotoAvniRefusesKeepsItsYes() throws Exception {
         GeneralEncounter s = screeningWithPhotos("s1", "No");

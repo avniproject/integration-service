@@ -164,6 +164,30 @@ public class TanuhScreeningRetryWorkerTest {
         verifyNoInteractions(dqs, model);
     }
 
+    // A screening that kept failing because a photo is a bare file name, as a phone leaves it when its upload did not
+    // finish, stops waiting on its retry: it fails QC and is marked not sent, without its record going to the service.
+    @Test
+    public void aScreeningWaitingWithAPhotoNotUploadedFailsQcAndStopsWaiting() {
+        Map<String, Object> bare = new HashMap<>();
+        bare.put("Oral Image", "0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg");
+        bare.put("Suspicious Lesion?", "No");
+        encounters.add("s1", Map.of(PHOTOS, List.of(bare)));
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.SCREENING_PROCESSING_FAILED);
+        waitingAre(record);
+        when(dqs.submit(eq(DqsClient.ORAL_SCREENING), any(Supplier.class))).thenAnswer(invocation -> {
+            ((Supplier<?>) invocation.getArgument(1)).get();
+            return ProcessScreeningTest.passed();
+        });
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords).delete(record);
+        assertEquals(List.of(ProcessScreeningTest.failVerdict()), encounters.patchBodies);
+        verify(downloader, never()).sign(anyString());
+        verifyNoInteractions(model, errors);
+        verify(alerts).screeningNeedsAPerson(eq("s1"), eq(TanuhAlerts.Reason.PHOTO_NOT_UPLOADED), contains("photo 1"));
+    }
+
     @Test
     public void aScreeningNoLongerOnTheServerStopsWaiting() {
         ErrorRecord record = waiting("gone", ErrorTypeFollowUpStep.Process);

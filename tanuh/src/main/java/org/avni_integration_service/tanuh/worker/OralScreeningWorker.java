@@ -22,6 +22,7 @@ import org.avni_integration_service.tanuh.model.HighRiskModelClient;
 import org.avni_integration_service.tanuh.model.HighRiskModelException;
 import org.avni_integration_service.tanuh.model.S3Uris;
 import org.avni_integration_service.tanuh.model.Submission;
+import org.avni_integration_service.tanuh.service.PhotoNotUploadedException;
 import org.avni_integration_service.tanuh.service.PhotoOutsideStorageException;
 import org.avni_integration_service.tanuh.service.SentScreenings;
 import org.avni_integration_service.tanuh.service.TanuhAlerts;
@@ -150,6 +151,7 @@ public class OralScreeningWorker {
 
             checkOn = config.isDataQualityCheckOn();
             boolean photoOutsideStorage = false;
+            String photoNotUploaded = null;
             boolean passed = true;
             if (checkOn) {
                 // The registration goes first, so the rules that compare the screening with the patient find it. It is
@@ -168,6 +170,12 @@ public class OralScreeningWorker {
                 } catch (PhotoOutsideStorageException e) {
                     logger.warn(String.format("Screening %s has a photo Avni will not sign, outside the organisation's media storage: %s and not sent to the high-risk model", uuid, concepts.name(Concept.QC_FAIL)));
                     photoOutsideStorage = true;
+                    passed = false;
+                } catch (PhotoNotUploadedException e) {
+                    // Such as a bare "<uuid>.jpg": the phone's upload did not finish. The service could not fetch it,
+                    // so the screening is not sent and fails QC like a photo Avni will not sign.
+                    logger.warn(String.format("Screening %s: %s; not sent to the data quality service, %s and not sent to the high-risk model", uuid, e.getMessage(), concepts.name(Concept.QC_FAIL)));
+                    photoNotUploaded = e.getMessage();
                     passed = false;
                 }
             }
@@ -196,6 +204,10 @@ public class OralScreeningWorker {
                 if (photoOutsideStorage)
                     tanuhAlerts.screeningNeedsAPerson(uuid, TanuhAlerts.Reason.PHOTO_OUTSIDE_STORAGE,
                             String.format("Avni refused to sign one of its photos for the data quality service, so it is marked %s and %s %s",
+                                    concepts.name(Concept.QC_FAIL), concepts.name(Concept.OCSHR_CALL_MADE), concepts.name(Concept.NO)));
+                if (photoNotUploaded != null)
+                    tanuhAlerts.screeningNeedsAPerson(uuid, TanuhAlerts.Reason.PHOTO_NOT_UPLOADED,
+                            String.format("%s, so it is marked %s and %s %s", photoNotUploaded,
                                     concepts.name(Concept.QC_FAIL), concepts.name(Concept.OCSHR_CALL_MADE), concepts.name(Concept.NO)));
                 values.put(concepts.name(Concept.OCSHR_CALL_MADE), concepts.name(Concept.NO));
             } else if (recordedSend.isPresent() && recordedAnswer.isEmpty() && answerOnScreen.isPresent()) {

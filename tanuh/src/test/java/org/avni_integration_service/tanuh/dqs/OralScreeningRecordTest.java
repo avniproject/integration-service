@@ -3,6 +3,7 @@ package org.avni_integration_service.tanuh.dqs;
 import org.avni_integration_service.tanuh.domain.TanuhConcepts;
 import org.avni_integration_service.tanuh.domain.TanuhConceptsFixture;
 import org.avni_integration_service.avni.domain.GeneralEncounter;
+import org.avni_integration_service.tanuh.service.PhotoNotUploadedException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -38,10 +39,10 @@ public class OralScreeningRecordTest {
         place.put("District", "Bengaluru Rural");
         s.addObservation("Place of referral", place);
         s.addObservation(SPLIT_GROUP, rows(
-                photoRow("https://s3/t/a.jpg", "Yes"),
-                photoRow("https://s3/t/b.jpg", "No"),
-                photoRow("https://s3/t/c.jpg", "Yes"),
-                photoRow("https://s3/t/d.jpg", null)));
+                photoRow("https://s3.ap-south-1.amazonaws.com/t/a.jpg", "Yes"),
+                photoRow("https://s3.ap-south-1.amazonaws.com/t/b.jpg", "No"),
+                photoRow("https://s3.ap-south-1.amazonaws.com/t/c.jpg", "Yes"),
+                photoRow("https://s3.ap-south-1.amazonaws.com/t/d.jpg", null)));
         s.addObservation(AI_GROUP, rows(aiRow("Suspicious"), aiRow("Suspicious"), aiRow("Non-Suspicious"), aiRow(null)));
         return s;
     }
@@ -50,7 +51,7 @@ public class OralScreeningRecordTest {
     @Test
     public void onlyTheMappedAnswersCountAsNotSuspicious() {
         GeneralEncounter s = screening("s3");
-        s.addObservation(SPLIT_GROUP, rows(photoRow("https://s3/t/a.jpg", "No"), photoRow("https://s3/t/b.jpg", "No"), photoRow("https://s3/t/c.jpg", "No")));
+        s.addObservation(SPLIT_GROUP, rows(photoRow("https://s3.ap-south-1.amazonaws.com/t/a.jpg", "No"), photoRow("https://s3.ap-south-1.amazonaws.com/t/b.jpg", "No"), photoRow("https://s3.ap-south-1.amazonaws.com/t/c.jpg", "No")));
         s.addObservation(AI_GROUP, rows(aiRow("Non-Suspicious"), aiRow("Non Suspicious"), aiRow("None")));
 
         Map<String, Object> record = OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), SIGN);
@@ -62,7 +63,7 @@ public class OralScreeningRecordTest {
     @Test
     public void aRenamedNotSuspiciousAnswerIsReadThroughTheMapping() {
         GeneralEncounter s = screening("s4");
-        s.addObservation(SPLIT_GROUP, rows(photoRow("https://s3/t/a.jpg", "No")));
+        s.addObservation(SPLIT_GROUP, rows(photoRow("https://s3.ap-south-1.amazonaws.com/t/a.jpg", "No")));
         s.addObservation(AI_GROUP, rows(aiRow("Clear")));
         TanuhConcepts renamed = TanuhConceptsFixture.editedBy(rows -> {
             rows.replaceAll(row -> row.key().equals("non_suspicious") ? new TanuhConcepts.Mapping("non_suspicious", "Clear") : row);
@@ -125,8 +126,38 @@ public class OralScreeningRecordTest {
     public void eachPhotoIsSentAsASignedLinkInTheFormsOrder() {
         Map<String, Object> record = OralScreeningRecord.from(fullScreening(), patient(), TanuhConceptsFixture.defaults(), SIGN);
 
-        assertEquals(List.of("https://s3/t/a.jpg?X-Amz-Signature=signed", "https://s3/t/b.jpg?X-Amz-Signature=signed",
-                "https://s3/t/c.jpg?X-Amz-Signature=signed", "https://s3/t/d.jpg?X-Amz-Signature=signed"), record.get("image_urls"));
+        assertEquals(List.of("https://s3.ap-south-1.amazonaws.com/t/a.jpg?X-Amz-Signature=signed", "https://s3.ap-south-1.amazonaws.com/t/b.jpg?X-Amz-Signature=signed",
+                "https://s3.ap-south-1.amazonaws.com/t/c.jpg?X-Amz-Signature=signed", "https://s3.ap-south-1.amazonaws.com/t/d.jpg?X-Amz-Signature=signed"), record.get("image_urls"));
+    }
+
+    // A phone whose upload did not finish leaves the bare file name. No record goes with it, and no photo is signed.
+    @Test
+    public void aPhotoThatIsNotAnUploadedFilesAddressStopsTheRecordBeforeAnyPhotoIsSigned() {
+        for (String bare : new String[]{"0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg", "tanuh_uat/a.jpg", "/tanuh_uat/a.jpg",
+                "file:///storage/emulated/0/a.jpg", "https://s3.ap-south-1.amazonaws.com/", "https://minio.example.org/avni/"}) {
+            GeneralEncounter s = screening("s1");
+            s.addObservation(SPLIT_GROUP, rows(photoRow("https://s3.ap-south-1.amazonaws.com/t/a.jpg", "No"), photoRow(bare, "No")));
+            List<String> signed = new java.util.ArrayList<>();
+
+            PhotoNotUploadedException e = assertThrows(PhotoNotUploadedException.class,
+                    () -> OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), url -> { signed.add(url); return SIGN.apply(url); }), bare);
+            assertTrue(e.getMessage().contains("photo 2"), bare);
+            assertEquals(List.of(), signed, bare);
+        }
+    }
+
+    // Any storage Avni signs for: S3 in each of its shapes, or MinIO on a self-hosted Avni.
+    @Test
+    public void aPhotoInS3OrMinioIsSigned() {
+        for (String stored : new String[]{"https://s3.ap-south-1.amazonaws.com/prod-user-media/tanuh_uat/a.jpg",
+                "https://prod-user-media.s3.amazonaws.com/tanuh_uat/a.jpg", "https://minio.example.org/avni-user-media/tanuh/a.jpg",
+                "http://localhost:9000/avni-user-media/tanuh/a.jpg"}) {
+            GeneralEncounter s = screening("s1");
+            s.addObservation(SPLIT_GROUP, rows(photoRow(stored, "No")));
+
+            assertEquals(List.of(stored + "?X-Amz-Signature=signed"),
+                    OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), SIGN).get("image_urls"), stored);
+        }
     }
 
     @Test
@@ -140,10 +171,10 @@ public class OralScreeningRecordTest {
     public void theGuidedGroupIsReadWhenTheLesionGroupIsEmptyAndTheLegacyVerdictChildCounts() {
         GeneralEncounter s = screening("s2");
         s.addObservation(SPLIT_GROUP, List.of());
-        Map<String, Object> row = photoRow("https://s3/t/a.jpg", null);
+        Map<String, Object> row = photoRow("https://s3.ap-south-1.amazonaws.com/t/a.jpg", null);
         row.put("Health Worker verdict", "Non-Suspicious");
         row.put("AI verdict", "Non-Suspicious");
-        s.addObservation(GUIDED_GROUP, rows(row, photoRow("https://s3/t/b.jpg", "No")));
+        s.addObservation(GUIDED_GROUP, rows(row, photoRow("https://s3.ap-south-1.amazonaws.com/t/b.jpg", "No")));
         s.addObservation(AI_GROUP, rows(aiRow(null), aiRow("Non-Suspicious"), aiRow("Suspicious")));
 
         Map<String, Object> record = OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), SIGN);
@@ -157,9 +188,9 @@ public class OralScreeningRecordTest {
     @Test
     public void aPhotoRowsOwnAiVerdictCountsWhenTheScreeningHasNoAssessmentGroup() {
         GeneralEncounter s = screening("s9");
-        Map<String, Object> first = photoRow("https://s3/t/a.jpg", "No");
+        Map<String, Object> first = photoRow("https://s3.ap-south-1.amazonaws.com/t/a.jpg", "No");
         first.put("AI Verdict", "Suspicious");
-        Map<String, Object> second = photoRow("https://s3/t/b.jpg", "No");
+        Map<String, Object> second = photoRow("https://s3.ap-south-1.amazonaws.com/t/b.jpg", "No");
         second.put("AI Verdict", "Non-Suspicious");
         s.addObservation(SPLIT_GROUP, rows(first, second));
 
@@ -174,10 +205,10 @@ public class OralScreeningRecordTest {
     @Test
     public void aScreeningInTheFlatLayoutCountsItsPhotoSlots() {
         GeneralEncounter s = screening("s3");
-        s.addObservation("Photo 1 (image)", "https://s3/t/p1.jpg");
+        s.addObservation("Photo 1 (image)", "https://s3.ap-south-1.amazonaws.com/t/p1.jpg");
         s.addObservation("Photo 1 — Health Worker verdict", "Suspicious");
         s.addObservation("Photo 1 — AI verdict", "Non-Suspicious");
-        s.addObservation("Photo 3 (image)", "https://s3/t/p3.jpg");
+        s.addObservation("Photo 3 (image)", "https://s3.ap-south-1.amazonaws.com/t/p3.jpg");
         s.addObservation("Photo 3 — ASHA verdict", "Non Suspicious");
 
         Map<String, Object> record = OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), SIGN);
