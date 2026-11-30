@@ -58,13 +58,26 @@ public class AvniHttpClient {
         try {
             logger.debug("%s %s".formatted(method.name(), uri.toString()));
             return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
-        } catch (HttpServerErrorException.InternalServerError | HttpClientErrorException.Unauthorized e) {
-            if (e.getMessage().contains("TokenExpiredException")) {
-                getAvniSession().clearAuthInformation();
-                return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
-            }
+        } catch (HttpClientErrorException.Unauthorized e) {
+            // Avni answers an expired login with a 401 that does not name the cause, so any 401 signs in again
+            logger.warn(String.format("Avni refused the login for %s %s, signing in again", method.name(), uri));
+            return exchangeAfterSigningInAgain(returnType, uri, method, json);
+        } catch (HttpServerErrorException.InternalServerError e) {
+            if (e.getMessage().contains("TokenExpiredException"))
+                return exchangeAfterSigningInAgain(returnType, uri, method, json);
             logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
             throw e;
+        } catch (Exception e) {
+            logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
+            throw e;
+        }
+    }
+
+    // Tried once more only: a 401 to a fresh login is not a stale token, so it is thrown as it is
+    private <T> ResponseEntity<T> exchangeAfterSigningInAgain(Class<T> returnType, URI uri, HttpMethod method, String json) {
+        getAvniSession().clearAuthInformation();
+        try {
+            return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
         } catch (Exception e) {
             logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
             throw e;
