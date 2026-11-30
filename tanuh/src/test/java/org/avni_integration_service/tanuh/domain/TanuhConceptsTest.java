@@ -49,6 +49,25 @@ public class TanuhConceptsTest {
         assertTrue(message.startsWith("Tanuh mapping: "), message);
     }
 
+    // An organisation without the Breast Cancer Screening's rows, such as production before it takes them up, still
+    // loads, and its breast cancer screenings are left alone.
+    @Test
+    public void theBreastCancerScreeningRowsAreAllOrNone() {
+        TanuhConcepts withoutBreastCancerScreening = TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> TanuhConcepts.BREAST_CANCER_SCREENING_CONCEPTS.stream().anyMatch(concept -> concept.key().equals(row.key())));
+            return rows;
+        });
+        assertFalse(withoutBreastCancerScreening.hasBreastCancerScreening());
+        assertEquals("QC Pass", withoutBreastCancerScreening.name(QC_PASS));
+        assertTrue(TanuhConceptsFixture.defaults().hasBreastCancerScreening());
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> row.key().equals("high_risk") || row.key().equals("breast_cancer_screening_height"));
+            return rows;
+        }));
+        assertTrue(e.getMessage().contains("no row for breast_cancer_screening_height, high_risk"), e.getMessage());
+    }
+
     @Test
     public void noRowsAtAllIsRefused() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> TanuhConcepts.from(List.of()));

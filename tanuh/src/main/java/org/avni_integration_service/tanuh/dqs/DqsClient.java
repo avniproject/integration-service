@@ -35,6 +35,7 @@ import java.util.function.Supplier;
 public class DqsClient {
     public static final String ORAL_SCREENING = "oral_screening";
     public static final String REGISTRATION = "registration";
+    public static final String BREAST_CANCER_SCREENING = "breast_cancer_screening";
     static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
     private static final int DETAIL_LENGTH = 300;

@@ -57,7 +57,8 @@ CROSS JOIN (VALUES
     ('dqs_enabled', 'true', false),
     ('dqs_api_url', '<DQS_API_URL>', false),
     ('dqs_tenant', 'samvit-staging', false),
-    ('qc_fail_rules', 'ST-001,QC-030', false)
+    ('qc_fail_rules', 'ST-001,QC-030', false),
+    ('breast_cancer_screening_qc_fail_rules', 'ST-001', false)
 ) AS c(key, value, is_secret)
 WHERE s.name = 'tanuh_stg'
   AND NOT EXISTS (SELECT 1 FROM integration_system_config x WHERE x.integration_system_id = s.id AND x.key = c.key);
@@ -70,6 +71,14 @@ SELECT 'TanuhOralScreening', timezone('UTC', now())::timestamp(3), s.id, uuid_ge
 FROM integration_system s
 WHERE s.name = 'tanuh_stg'
   AND NOT EXISTS (SELECT 1 FROM integrating_entity_status x WHERE x.integration_system_id = s.id AND x.entity_type = 'TanuhOralScreening');
+
+-- The same for Breast Cancer Screenings, which go to the data quality service only (docs/tanuh-runbook.md, "Breast
+-- cancer screenings").
+INSERT INTO integrating_entity_status (entity_type, read_upto_date_time, integration_system_id, uuid)
+SELECT 'TanuhBreastCancerScreening', timezone('UTC', now())::timestamp(3), s.id, uuid_generate_v4()
+FROM integration_system s
+WHERE s.name = 'tanuh_stg'
+  AND NOT EXISTS (SELECT 1 FROM integrating_entity_status x WHERE x.integration_system_id = s.id AND x.entity_type = 'TanuhBreastCancerScreening');
 
 -- Step 4: the reasons a screening waits. follow_up_step is read as an ordinal: '0' is Process, which the retry job
 -- tries again.

@@ -14,15 +14,19 @@ public class TanuhConfig {
     // The checks sheet's blocking checks among those Samvit runs on an oral screening: no visit time or one in the
     // future, no usable image, unusable images.
     public static final String DEFAULT_QC_FAIL_RULES = "ST-001,QC-030";
+    // The same for a breast cancer screening, which has no photos: no visit time or one in the future.
+    public static final String DEFAULT_BREAST_CANCER_SCREENING_QC_FAIL_RULES = "ST-001";
 
     private final IntegrationSystemConfigCollection integrationSystemConfigCollection;
     private final ContextIntegrationSystem integrationSystem;
     private final Set<String> qcFailRules;
+    private final Set<String> breastCancerScreeningQcFailRules;
 
     public TanuhConfig(IntegrationSystemConfigCollection integrationSystemConfigCollection, IntegrationSystem integrationSystem) {
         this.integrationSystemConfigCollection = integrationSystemConfigCollection;
         this.integrationSystem = new ContextIntegrationSystem(integrationSystem);
-        this.qcFailRules = readQcFailRules();
+        this.qcFailRules = readQcFailRules("qc_fail_rules", DEFAULT_QC_FAIL_RULES);
+        this.breastCancerScreeningQcFailRules = readQcFailRules("breast_cancer_screening_qc_fail_rules", DEFAULT_BREAST_CANCER_SCREENING_QC_FAIL_RULES);
     }
 
     private String getStringConfigValue(String key, String defaultValue) {
@@ -31,9 +35,9 @@ public class TanuhConfig {
     }
 
     // A value with no rule id in it, such as " " or ",", would fail no screening, so it means the default too.
-    private Set<String> readQcFailRules() {
-        Set<String> rules = ruleIds(getStringConfigValue("qc_fail_rules", DEFAULT_QC_FAIL_RULES));
-        return rules.isEmpty() ? ruleIds(DEFAULT_QC_FAIL_RULES) : rules;
+    private Set<String> readQcFailRules(String key, String defaultRules) {
+        Set<String> rules = ruleIds(getStringConfigValue(key, defaultRules));
+        return rules.isEmpty() ? ruleIds(defaultRules) : rules;
     }
 
     private static Set<String> ruleIds(String value) {
@@ -115,6 +119,12 @@ public class TanuhConfig {
     // logged and does not fail it.
     public Set<String> getQcFailRules() {
         return qcFailRules;
+    }
+
+    // The same for a breast cancer screening, from breast_cancer_screening_qc_fail_rules. The oral list names rules the breast cancer screening record does not
+    // run, which the service gives no outcome for, so the two are kept apart.
+    public Set<String> getBreastCancerScreeningQcFailRules() {
+        return breastCancerScreeningQcFailRules;
     }
 
     // The Avni user the high-risk model service writes its result as; null when not set. A screening it changed last

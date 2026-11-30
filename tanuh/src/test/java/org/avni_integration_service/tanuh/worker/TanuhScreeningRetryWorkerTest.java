@@ -15,6 +15,7 @@ import org.avni_integration_service.integration_data.repository.ErrorRecordRepos
 import org.avni_integration_service.integration_data.repository.IntegratingEntityStatusRepository;
 import org.avni_integration_service.tanuh.config.TanuhConfig;
 import org.avni_integration_service.tanuh.config.TanuhContextProvider;
+import org.avni_integration_service.tanuh.domain.TanuhConcepts;
 import org.avni_integration_service.tanuh.dqs.DqsClient;
 import org.avni_integration_service.tanuh.dqs.DqsException;
 import org.avni_integration_service.tanuh.model.HighRiskModelClient;
@@ -69,6 +70,7 @@ public class TanuhScreeningRetryWorkerTest {
     private final TanuhContextProvider context = new TanuhContextProvider();
     private FakeAvniEncounterRepository encounters;
     private TanuhScreeningRetryWorker retryWorker;
+    private BreastCancerScreeningWorker breastCancerScreeningWorker;
 
     @BeforeEach
     public void setUp() throws Exception {
@@ -88,7 +90,8 @@ public class TanuhScreeningRetryWorkerTest {
         encounters = new FakeAvniEncounterRepository(JOB_USER, Date.from(Instant.parse("2026-10-07T00:00:00Z")));
         OralScreeningWorker worker = new OralScreeningWorker(encounters, subjects, dqs, downloader, model, errors, alerts, new FakeSentScreenings(), errorRecords,
                 statuses, context, ProcessScreeningTest.CLOCK, 10);
-        retryWorker = new TanuhScreeningRetryWorker(errorRecords, encounters, worker, errors, context);
+        breastCancerScreeningWorker = new BreastCancerScreeningWorker(encounters, subjects, dqs, errors, errorRecords, statuses, context, ProcessScreeningTest.CLOCK, 10);
+        retryWorker = new TanuhScreeningRetryWorker(errorRecords, encounters, worker, breastCancerScreeningWorker, errors, context);
         lenient().when(subjects.getSubjectOrThrow(anyString())).thenReturn(patient(false));
         // Tanuh's model service takes every screening unless a test says otherwise.
         lenient().when(model.submit(anyString(), anyList(), any())).thenReturn(new Submission(Submission.Outcome.ACCEPTED, "{}"));
@@ -524,6 +527,89 @@ public class TanuhScreeningRetryWorkerTest {
         verify(alerts).screeningNeedsAPerson(eq("s1"), eq(TanuhAlerts.Reason.HELD_WITH_OTHER_PHOTOS), contains("CASE_EXISTS_WITH_DIFFERENT_MANIFEST"));
         assertEquals(List.of("s1", "s1"), encounters.patchedUuids, "the verdict, then OCSHR Call Made");
         assertEquals("Yes", encounters.screenings.get("s1").getObservation("OCSHR Call Made"));
+    }
+
+    // A breast cancer screening has no hand-over: it is checked again, its verdict written, and it stops waiting.
+    @Test
+    public void aWaitingBreastCancerScreeningIsCheckedAndStopsWaiting() {
+        encounters.add("b1", BreastCancerScreeningWorkerTest.BREAST_CANCER_SCREENING_TYPE, Map.of("PS Height cm", 155));
+        when(dqs.submit(eq(DqsClient.BREAST_CANCER_SCREENING), anyMap())).thenReturn(BreastCancerScreeningWorkerTest.passed());
+        ErrorRecord record = waiting("b1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of(ProcessScreeningTest.verdict("QC Pass")), encounters.patchBodies);
+        verify(errorRecords).delete(record);
+        verifyNoInteractions(model);
+    }
+
+    // The job wrote its verdict before the record was settled, as when the delete itself failed.
+    @Test
+    public void aBreastCancerScreeningTheJobWroteLastStopsWaitingWithoutASecondCheck() {
+        GeneralEncounter s = encounters.add("b1", BreastCancerScreeningWorkerTest.BREAST_CANCER_SCREENING_TYPE, Map.of("QC status", "QC Pass"));
+        encounters.touch(s, JOB_USER);
+        ErrorRecord record = waiting("b1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords).delete(record);
+        verify(dqs, never()).submit(eq(DqsClient.BREAST_CANCER_SCREENING), anyMap());
+        assertTrue(encounters.patchBodies.isEmpty());
+    }
+
+    @Test
+    public void aBreastCancerScreeningTheServiceStillCannotTakeKeepsWaiting() {
+        encounters.add("b1", BreastCancerScreeningWorkerTest.BREAST_CANCER_SCREENING_TYPE, Map.of());
+        when(dqs.submit(eq(DqsClient.BREAST_CANCER_SCREENING), anyMap())).thenThrow(new DqsException("DQS cannot take breast_cancer_screening b1 right now (503): busy"));
+        ErrorRecord record = waiting("b1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertFalse(retryWorker.processWaiting());
+
+        verify(errorRecords, never()).delete(any());
+        verify(errors).errorOccurred(eq("b1"), eq(TanuhErrorService.DATA_QUALITY_CALL_FAILED), anyString());
+    }
+
+    // The main job's read position has moved past it, so dropping its record would leave it unchecked for good.
+    @Test
+    public void aWaitingBreastCancerScreeningKeepsWaitingWhileTheCheckIsOff() {
+        IntegrationSystemConfig user = new IntegrationSystemConfig();
+        user.setKey("avni_user");
+        user.setValue(JOB_USER);
+        IntegrationSystemConfig off = new IntegrationSystemConfig();
+        off.setKey("dqs_enabled");
+        off.setValue("false");
+        IntegrationSystem system = new IntegrationSystem();
+        system.setId(15);
+        ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
+        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(List.of(user, off)), system));
+        encounters.add("b1", BreastCancerScreeningWorkerTest.BREAST_CANCER_SCREENING_TYPE, Map.of());
+        ErrorRecord record = waiting("b1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords, never()).delete(any());
+        verify(dqs, never()).submit(eq(DqsClient.BREAST_CANCER_SCREENING), anyMap());
+    }
+
+    // The breast cancer screening rows were dropped while it waited: retried as an Oral Screening it would be skipped and dropped.
+    @Test
+    public void aScreeningOfATypeNoRowNamesKeepsWaitingAndFailsTheRetry() {
+        context.setConcepts(TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> TanuhConcepts.BREAST_CANCER_SCREENING_CONCEPTS.stream().anyMatch(concept -> concept.key().equals(row.key())));
+            return rows;
+        }));
+        encounters.add("b1", BreastCancerScreeningWorkerTest.BREAST_CANCER_SCREENING_TYPE, Map.of());
+        ErrorRecord record = waiting("b1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertFalse(retryWorker.processWaiting());
+
+        verify(errorRecords, never()).delete(any());
+        verifyNoInteractions(dqs, model);
     }
 
     // The send timed out although Tanuh stored the case and wrote its result. The screening, last changed by Tanuh's

@@ -35,7 +35,7 @@ public final class OralScreeningRecord {
         Answers.put(payload, "areca_nut", visit.lower(Concept.ARECA_NUT));
         Answers.put(payload, "alcohol", visit.lower(Concept.ALCOHOL));
         Answers.put(payload, "alcohol_frequency", visit.text(Concept.ALCOHOL_FREQUENCY));
-        Answers.put(payload, "place_of_referral_id", placeOfReferral(visit.get(Concept.PLACE_OF_REFERRAL)));
+        Answers.put(payload, "place_of_referral_id", Answers.place(visit.get(Concept.PLACE_OF_REFERRAL)));
 
         List<Image> images = new ImageVerdicts(concepts).ofScreening(screening);
         List<Verdict> worker = images.stream().map(Image::worker).toList();
@@ -47,18 +47,5 @@ public final class OralScreeningRecord {
                 "images_ai_only_suspicious", "images_neither_suspicious");
         payload.put("image_urls", images.stream().map(Image::url).map(sign).toList());
         return payload;
-    }
-
-    // A Location answer comes back as the facility's address levels by type, most specific first, or as the bare
-    // uuid when the server could not resolve it. The service only asks whether a place is named.
-    private static String placeOfReferral(Object value) {
-        if (value instanceof Map<?, ?> levels) {
-            for (Map.Entry<?, ?> level : levels.entrySet()) {
-                String name = Answers.text(level.getValue());
-                if (name != null) return name;
-            }
-            return null;
-        }
-        return Answers.text(value);
     }
 }

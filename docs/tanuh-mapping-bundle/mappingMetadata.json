@@ -378,5 +378,145 @@
     "about": "Read by the job: the read-only question the phone fills in with its AI model's verdict on the screening, Suspicious or Non-Suspicious. Sent to Tanuh's model service as edge_verdict. Tanuh UAT spells it Egde",
     "dataTypeHint": null,
     "voided": false
+  },
+  {
+    "uuid": "de7b62b2-699f-5579-84ee-c0087fe9f9cd",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "breast_cancer_screening",
+    "avniValue": "Breast Cancer Screening",
+    "about": "The visit type whose completed visits the job sends to the data quality service as breast_cancer_screening records, writing the QC verdict back. A plain encounter, read from /api/encounters. Leave out every breast row to leave breast cancer screenings alone",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "a0077218-2c57-53da-9a5d-f7a089d82b49",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "any_breast_symptoms",
+    "avniValue": "PS Any breast symptoms",
+    "about": "Read by the job: Yes or No, sent as any_breast_symptoms",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "8b7051ae-4709-5c2f-96f9-2382a0ddb864",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "breast_cancer_screening_stated_age",
+    "avniValue": "PS Age years",
+    "about": "Read by the job: the age the woman gives at the breast cancer screening, sent as stated_age",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "ebb867a6-c107-5aa1-b509-ed505dd186b3",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "breast_cancer_screening_height",
+    "avniValue": "PS Height cm",
+    "about": "Read by the job: sent as height_cm",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "e3e2407d-1702-5bc0-a54b-2f41e0f15f8c",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "breast_cancer_screening_weight",
+    "avniValue": "PS Weight kg",
+    "about": "Read by the job: sent as weight_kg",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "6082293a-f010-5840-ab73-d1410e488325",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "age_at_first_period",
+    "avniValue": "PS Age at first period years",
+    "about": "Read by the job: sent as age_at_first_period",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "066a5406-13b5-57b2-ac37-2b0134cef279",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "age_periods_stopped",
+    "avniValue": "PS Age periods stopped years",
+    "about": "Read by the job: sent as age_periods_stopped",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "0b61b275-bdbe-58d7-a34b-f1e1ae01119e",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "age_at_first_birth",
+    "avniValue": "PS Age at first birth years",
+    "about": "Read by the job: sent as age_at_first_birth",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "fcf8b6e1-cdf5-5b0e-9948-a8aec94ed319",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "breast_cancer_screening_ai_risk",
+    "avniValue": "PS Risk Class",
+    "about": "Read by the job: the on-device model's risk result, sent as ai_risk_high (true for high_risk, false for low_risk)",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "5fc7dac7-6cef-5458-b5c1-badee76fd630",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "high_risk",
+    "avniValue": "HIGH RISK",
+    "about": "Read by the job: the breast_cancer_screening_ai_risk answer for high risk",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "1253f7de-21b0-50f9-958b-03b649554878",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "low_risk",
+    "avniValue": "LOW RISK",
+    "about": "Read by the job: the breast_cancer_screening_ai_risk answer for low risk",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "79caba7f-94a2-59ce-8f51-238fb563699e",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "refer_for_breast_care",
+    "avniValue": "PS Refer for breast care",
+    "about": "Read by the job: Yes or No, sent as refer_for_breast_care",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "84c49198-75a8-591b-aee4-268f38a20edc",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "breast_cancer_screening_referral_facility",
+    "avniValue": "PS Breast referral facility",
+    "about": "Read by the job: the hospital chosen from the list, sent by name as place_of_referral_id",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "797a7906-c158-5185-95f3-a3174d884c42",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "breast_cancer_screening_referral_other_facility",
+    "avniValue": "PS Breast referral other facility",
+    "about": "Read by the job: the facility written in when it is not listed, sent as place_of_referral_id when no hospital was chosen",
+    "dataTypeHint": null,
+    "voided": false
   }
 ]

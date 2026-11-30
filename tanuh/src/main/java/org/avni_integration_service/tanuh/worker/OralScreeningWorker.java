@@ -32,8 +32,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -53,8 +51,7 @@ public class OralScreeningWorker {
     // Tanuh's service takes 1 to 13 photos per case (its intake guide, section 8).
     static final int MAX_IMAGES = 13;
     private static final Logger logger = Logger.getLogger(OralScreeningWorker.class);
-    // The check time is a true instant, so it is written in UTC.
-    private static final DateTimeFormatter CHECK_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
+    private static final String WHAT = "Screening";
 
     private final AvniEncounterRepository avniEncounterRepository;
     private final AvniSubjectRepository avniSubjectRepository;
@@ -166,7 +163,7 @@ public class OralScreeningWorker {
                 try {
                     DqsResult quality = dqsClient.submit(DqsClient.ORAL_SCREENING, () -> OralScreeningRecord.from(s, patient, concepts, tanuhPhotoDownloader::sign));
                     DqsResult.QcVerdict qc = quality.verdict(config.getQcFailRules());
-                    logVerdict(uuid, quality, qc);
+                    QcVerdicts.log(logger, WHAT, uuid, quality, qc, "qc_fail_rules");
                     passed = qc.passed();
                 } catch (PhotoOutsideStorageException e) {
                     logger.warn(String.format("Screening %s has a photo Avni will not sign, outside the organisation's media storage: %s and not sent to the high-risk model", uuid, concepts.name(Concept.QC_FAIL)));
@@ -176,8 +173,8 @@ public class OralScreeningWorker {
             }
             // Checked right before the write, so an edit synced while the service answered is not written over.
             if (changedSince(uuid, listedAt)) return changed(uuid);
-            // The check time changes on every write. The server ignores a write that changes nothing, which would
-            // leave the worker as the last editor and send the screening again on every run.
+            // The check time changes on every write (QcVerdicts.values), or the worker would stay the last editor and
+            // the screening be sent again on every run.
             // A screening goes to Tanuh's model once at most, and a Yes or No is final, even after an edit (Adam, 17 Nov
             // 2026). The job's own record decides, as a phone's edit can clear OCSHR Call Made on the screening: an
             // answer it holds is written back, and a send whose answer was lost is repeated as it was, whatever the edit.
@@ -193,7 +190,7 @@ public class OralScreeningWorker {
             boolean answerLost = recordedSend.isPresent() && recordedAnswer.isEmpty() && answerOnScreen.isEmpty();
             send = answerLost || (passed && neverDecided && imageUris(s, concepts).isPresent());
             boolean markedNotSent = neverDecided && !send;
-            Map<String, Object> values = checkOn ? verdict(passed, concepts) : new HashMap<>();
+            Map<String, Object> values = checkOn ? QcVerdicts.values(passed, concepts, clock) : new HashMap<>();
             if (markedNotSent) {
                 sentScreenings.answer(uuid, Concept.NO);
                 if (photoOutsideStorage)
@@ -243,7 +240,7 @@ public class OralScreeningWorker {
         if (checkOn) {
             // An edit since is read next, and reported then, so a person is told once.
             if (changedSince(uuid, listedAt)) return changed(uuid);
-            avniEncounterRepository.patch(uuid, verdict(false, concepts));
+            avniEncounterRepository.patch(uuid, QcVerdicts.values(false, concepts, clock));
         }
         logger.warn(String.format("Screening %s: photo %d is not an uploaded file's address; %snot sent to the data quality service or the high-risk model until an edit brings it",
                 uuid, photo, checkOn ? concepts.name(Concept.QC_FAIL) + " written, " : ""));
@@ -412,47 +409,19 @@ public class OralScreeningWorker {
         return inputs.hasPhotos() ? S3Uris.all(inputs.getPhotoUrls()) : Optional.empty();
     }
 
-    // Whether a screening passes is decided here, from the rule outcomes the service returned: see DqsResult.passed.
-    private static void logVerdict(String uuid, DqsResult quality, DqsResult.QcVerdict qc) {
-        if (!quality.scored()) {
-            logger.info(String.format("Screening %s failed QC: the data quality service could not read it: %s", uuid, quality.violations()));
-            return;
-        }
-        // A listed rule the service did not run can never fail a screening, so the setting is not doing what it says.
-        if (!qc.unreported().isEmpty())
-            logger.warn(String.format("Screening %s: qc_fail_rules lists %s, which the data quality service gave no outcome for: the id is misspelt, or the tenant's rules no longer run it", uuid, qc.unreported()));
-        if (!qc.passed())
-            logger.info(String.format("Screening %s failed QC on %s; all failed rules %s, violations %s", uuid, qc.failingQc(), qc.failed(), quality.violations()));
-        else if (!qc.failed().isEmpty())
-            logger.info(String.format("Screening %s passed QC; failed rules not in qc_fail_rules: %s", uuid, qc.failed()));
-    }
-
-    private Map<String, Object> verdict(boolean passed, TanuhConcepts concepts) {
-        Map<String, Object> values = new HashMap<>();
-        values.put(concepts.name(Concept.QC_STATUS), concepts.name(passed ? Concept.QC_PASS : Concept.QC_FAIL));
-        values.put(concepts.name(Concept.QC_CHECK_TIME), CHECK_TIME.format(clock.instant()));
-        return values;
-    }
-
-    // A PATCH merges onto the visit as it is now. If a worker's edit synced after the listing, the verdict on the
-    // listed copy would be written over it, and the job's own write would then hide the edit for good.
     private boolean changedSince(String uuid, Date listedAt) {
-        return !listedAt.equals(avniEncounterRepository.getGeneralEncounter(uuid).getLastModifiedDate());
+        return ScreeningSteps.changedSince(avniEncounterRepository, uuid, listedAt);
     }
 
     private static ScreeningOutcome changed(String uuid) {
-        logger.info(String.format("Screening %s changed while it was being checked: nothing written, the newer version is read next", uuid));
-        return ScreeningOutcome.CHANGED;
+        return ScreeningSteps.changed(logger, WHAT, uuid);
     }
 
     private static ScreeningOutcome skipped(String uuid, String reason) {
-        logger.debug(String.format("Screening %s skipped: %s", uuid, reason));
-        return ScreeningOutcome.SKIPPED;
+        return ScreeningSteps.skipped(logger, WHAT, uuid, reason);
     }
 
     private ScreeningOutcome failed(String uuid, String errorTypeName, Exception e) {
-        logger.error(String.format("Screening %s waits for a retry: %s", uuid, errorTypeName), e);
-        tanuhErrorService.errorOccurred(uuid, errorTypeName, String.format("%s: %s", e.getClass().getSimpleName(), e.getMessage()));
-        return ScreeningOutcome.FAILED;
+        return ScreeningSteps.failed(logger, tanuhErrorService, WHAT, uuid, errorTypeName, e);
     }
 }

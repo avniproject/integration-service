@@ -8,6 +8,7 @@ import org.avni_integration_service.tanuh.config.TanuhAvniSessionFactory;
 import org.avni_integration_service.tanuh.config.TanuhConceptsLoader;
 import org.avni_integration_service.tanuh.config.TanuhConfig;
 import org.avni_integration_service.tanuh.config.TanuhContextProvider;
+import org.avni_integration_service.tanuh.worker.BreastCancerScreeningWorker;
 import org.avni_integration_service.tanuh.worker.OralScreeningWorker;
 import org.avni_integration_service.util.HealthCheckService;
 import org.springframework.stereotype.Component;
@@ -24,18 +25,20 @@ public class AvniTanuhMainJob {
     private final AvniHttpClient avniHttpClient;
     private final TanuhContextProvider tanuhContextProvider;
     private final OralScreeningWorker oralScreeningWorker;
+    private final BreastCancerScreeningWorker breastCancerScreeningWorker;
     private final TanuhConceptsLoader tanuhConceptsLoader;
 
     public AvniTanuhMainJob(Bugsnag bugsnag, HealthCheckService healthCheckService,
                             TanuhAvniSessionFactory tanuhAvniSessionFactory, AvniHttpClient avniHttpClient,
                             TanuhContextProvider tanuhContextProvider, OralScreeningWorker oralScreeningWorker,
-                             TanuhConceptsLoader tanuhConceptsLoader) {
+                            BreastCancerScreeningWorker breastCancerScreeningWorker, TanuhConceptsLoader tanuhConceptsLoader) {
         this.bugsnag = bugsnag;
         this.healthCheckService = healthCheckService;
         this.tanuhAvniSessionFactory = tanuhAvniSessionFactory;
         this.avniHttpClient = avniHttpClient;
         this.tanuhContextProvider = tanuhContextProvider;
         this.oralScreeningWorker = oralScreeningWorker;
+        this.breastCancerScreeningWorker = breastCancerScreeningWorker;
         this.tanuhConceptsLoader = tanuhConceptsLoader;
     }
 
@@ -47,7 +50,21 @@ public class AvniTanuhMainJob {
             avniHttpClient.setAvniSession(tanuhAvniSessionFactory.createSession());
             IntegrationContext.set(tanuhConfig.getIntegrationSystem());
             tanuhContextProvider.setConcepts(tanuhConceptsLoader.load(tanuhConfig.getIntegrationSystem()));
-            oralScreeningWorker.processNew();
+            // The two passes share nothing, so a failure in one, such as a missing or future read position, does not
+            // keep the other from running. The run still fails, with the first failure reported.
+            Exception failure = null;
+            try {
+                oralScreeningWorker.processNew();
+            } catch (Exception e) {
+                failure = e;
+            }
+            try {
+                breastCancerScreeningWorker.processNew();
+            } catch (Exception e) {
+                if (failure == null) failure = e;
+                else failure.addSuppressed(e);
+            }
+            if (failure != null) throw failure;
             healthCheckService.success(tanuhConfig.getMainJobHealthCheckSlug());
             logger.info(format("Tanuh Main Job Ended: %s", name));
         } catch (Exception e) {

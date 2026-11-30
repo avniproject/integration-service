@@ -62,6 +62,19 @@ final class Answers {
         return null;
     }
 
+    // A Location answer comes back as the facility's address levels by type, most specific first, or as the bare
+    // uuid when the server could not resolve it. The service only asks whether a place is named.
+    static String place(Object value) {
+        if (value instanceof Map<?, ?> levels) {
+            for (Map.Entry<?, ?> level : levels.entrySet()) {
+                String name = text(level.getValue());
+                if (name != null) return name;
+            }
+            return null;
+        }
+        return text(value);
+    }
+
     // The rows of a repeatable question group; a single row comes as a map on its own.
     @SuppressWarnings("unchecked")
     static List<Map<String, Object>> rows(Object group) {

@@ -11,12 +11,14 @@ import org.avni_integration_service.tanuh.config.TanuhConceptsLoader;
 import org.avni_integration_service.tanuh.domain.TanuhConceptsFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.avni_integration_service.tanuh.config.TanuhContextProvider;
+import org.avni_integration_service.tanuh.worker.BreastCancerScreeningWorker;
 import org.avni_integration_service.tanuh.worker.OralScreeningWorker;
 import org.avni_integration_service.tanuh.worker.TanuhScreeningRetryWorker;
 import org.avni_integration_service.util.HealthCheckService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -42,6 +44,8 @@ public class AvniTanuhJobsTest {
     private AvniHttpClient avniHttpClient;
     @Mock
     private OralScreeningWorker worker;
+    @Mock
+    private BreastCancerScreeningWorker breastCancerScreeningWorker;
     @Mock
     private TanuhScreeningRetryWorker retryWorker;
     @Mock
@@ -84,7 +88,7 @@ public class AvniTanuhJobsTest {
 
     @Test
     public void mainJobRunsInItsOrganisationsContextAndPingsItsOwnCheck() {
-        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, conceptsLoader);
+        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, breastCancerScreeningWorker, conceptsLoader);
         List<String> seen = recordContextsWhenPinged("tanuh_uat_local");
         List<String> seenByWorker = new ArrayList<>();
         doAnswer(invocation -> {
@@ -102,8 +106,39 @@ public class AvniTanuhJobsTest {
     }
 
     @Test
+    public void mainJobChecksBreastCancerScreeningsAfterOralOnes() {
+        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, breastCancerScreeningWorker, conceptsLoader);
+
+        job.execute(config("Tanuh_UAT_Local"));
+
+        InOrder order = inOrder(worker, breastCancerScreeningWorker, healthCheckService);
+        order.verify(worker).processNew();
+        order.verify(breastCancerScreeningWorker).processNew();
+        order.verify(healthCheckService).success("tanuh_uat_local");
+    }
+
+    // The two passes share nothing, so the breast cancer screenings are still checked when the oral pass fails; the run fails.
+    @Test
+    public void aFailedOralPassStillChecksBreastCancerScreeningsAndFailsTheRun() {
+        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, breastCancerScreeningWorker, conceptsLoader);
+        IllegalStateException oralFailure = new IllegalStateException("No TanuhOralScreening cursor row for this organisation. Run its setup script.");
+        IllegalStateException breastCancerScreeningFailure = new IllegalStateException("No TanuhBreastCancerScreening cursor row for this organisation. Run its setup script.");
+        doThrow(oralFailure).when(worker).processNew();
+        doThrow(breastCancerScreeningFailure).when(breastCancerScreeningWorker).processNew();
+
+        job.execute(config("Tanuh_UAT_Local"));
+
+        verify(breastCancerScreeningWorker).processNew();
+        verify(healthCheckService).failure("tanuh_uat_local");
+        verify(healthCheckService, never()).success(anyString());
+        verify(bugsnag).notify(oralFailure);
+        assertEquals(List.of(breastCancerScreeningFailure), List.of(oralFailure.getSuppressed()));
+        assertContextsCleared();
+    }
+
+    @Test
     public void mainJobPingsFailureReportsAndClearsWhenTheRunFails() {
-        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, conceptsLoader);
+        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, breastCancerScreeningWorker, conceptsLoader);
         RuntimeException failure = new RuntimeException("sign-in refused");
         when(sessionFactory.createSession()).thenThrow(failure);
 
@@ -117,7 +152,7 @@ public class AvniTanuhJobsTest {
 
     @Test
     public void mainJobClearsItsContextsWhenWorkAfterSetupFails() {
-        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, conceptsLoader);
+        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, breastCancerScreeningWorker, conceptsLoader);
         RuntimeException failure = new RuntimeException("scoring failed");
         doThrow(failure).when(healthCheckService).success("tanuh_uat_local");
 
@@ -130,7 +165,7 @@ public class AvniTanuhJobsTest {
 
     @Test
     public void mainJobPingsFailureWhenTheWorkerThrows() {
-        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, conceptsLoader);
+        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, breastCancerScreeningWorker, conceptsLoader);
         IllegalStateException failure = new IllegalStateException("No TanuhOralScreening cursor row for this organisation. Run its setup script.");
         doThrow(failure).when(worker).processNew();
 
@@ -204,7 +239,7 @@ public class AvniTanuhJobsTest {
     @Test
     public void mappingRowsThatCannotBeReadFailTheRunBeforeAnyWork() {
         when(conceptsLoader.load(any())).thenThrow(new IllegalStateException("[tanuh_uat_local] Tanuh mapping: no row for qc_status"));
-        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, conceptsLoader);
+        AvniTanuhMainJob job = new AvniTanuhMainJob(bugsnag, healthCheckService, sessionFactory, avniHttpClient, contextProvider, worker, breastCancerScreeningWorker, conceptsLoader);
 
         job.execute(config("tanuh_uat_local"));
 
