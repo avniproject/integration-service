@@ -11,6 +11,7 @@ import org.avni_integration_service.integration_data.repository.IntegratingEntit
 import org.avni_integration_service.tanuh.config.TanuhConfig;
 import org.avni_integration_service.tanuh.config.TanuhContextProvider;
 import org.avni_integration_service.tanuh.domain.OralScreeningInputs;
+import org.avni_integration_service.tanuh.domain.PhotoAddresses;
 import org.avni_integration_service.tanuh.domain.TanuhConcepts;
 import org.avni_integration_service.tanuh.domain.TanuhConcepts.Concept;
 import org.avni_integration_service.tanuh.dqs.DqsClient;
@@ -22,7 +23,6 @@ import org.avni_integration_service.tanuh.model.HighRiskModelClient;
 import org.avni_integration_service.tanuh.model.HighRiskModelException;
 import org.avni_integration_service.tanuh.model.S3Uris;
 import org.avni_integration_service.tanuh.model.Submission;
-import org.avni_integration_service.tanuh.service.PhotoNotUploadedException;
 import org.avni_integration_service.tanuh.service.PhotoOutsideStorageException;
 import org.avni_integration_service.tanuh.service.SentScreenings;
 import org.avni_integration_service.tanuh.service.TanuhAlerts;
@@ -150,8 +150,9 @@ public class OralScreeningWorker {
                 return skipped(uuid, "patient deleted");
 
             checkOn = config.isDataQualityCheckOn();
+            OptionalInt notUploaded = PhotoAddresses.firstNotUploaded(OralScreeningInputs.from(s, concepts).getPhotoUrls());
+            if (notUploaded.isPresent()) return photoNotUploaded(uuid, notUploaded.getAsInt(), checkOn, listedAt, concepts);
             boolean photoOutsideStorage = false;
-            String photoNotUploaded = null;
             boolean passed = true;
             if (checkOn) {
                 // The registration goes first, so the rules that compare the screening with the patient find it. It is
@@ -170,12 +171,6 @@ public class OralScreeningWorker {
                 } catch (PhotoOutsideStorageException e) {
                     logger.warn(String.format("Screening %s has a photo Avni will not sign, outside the organisation's media storage: %s and not sent to the high-risk model", uuid, concepts.name(Concept.QC_FAIL)));
                     photoOutsideStorage = true;
-                    passed = false;
-                } catch (PhotoNotUploadedException e) {
-                    // Such as a bare "<uuid>.jpg": the phone's upload did not finish. The service could not fetch it,
-                    // so the screening is not sent and fails QC like a photo Avni will not sign.
-                    logger.warn(String.format("Screening %s: %s; not sent to the data quality service, %s and not sent to the high-risk model", uuid, e.getMessage(), concepts.name(Concept.QC_FAIL)));
-                    photoNotUploaded = e.getMessage();
                     passed = false;
                 }
             }
@@ -204,10 +199,6 @@ public class OralScreeningWorker {
                 if (photoOutsideStorage)
                     tanuhAlerts.screeningNeedsAPerson(uuid, TanuhAlerts.Reason.PHOTO_OUTSIDE_STORAGE,
                             String.format("Avni refused to sign one of its photos for the data quality service, so it is marked %s and %s %s",
-                                    concepts.name(Concept.QC_FAIL), concepts.name(Concept.OCSHR_CALL_MADE), concepts.name(Concept.NO)));
-                if (photoNotUploaded != null)
-                    tanuhAlerts.screeningNeedsAPerson(uuid, TanuhAlerts.Reason.PHOTO_NOT_UPLOADED,
-                            String.format("%s, so it is marked %s and %s %s", photoNotUploaded,
                                     concepts.name(Concept.QC_FAIL), concepts.name(Concept.OCSHR_CALL_MADE), concepts.name(Concept.NO)));
                 values.put(concepts.name(Concept.OCSHR_CALL_MADE), concepts.name(Concept.NO));
             } else if (recordedSend.isPresent() && recordedAnswer.isEmpty() && answerOnScreen.isPresent()) {
@@ -241,6 +232,23 @@ public class OralScreeningWorker {
         // nothing was written before the hand-over, so the listed version is what its answer must still find.
         if (send) return handOver(s, checkOn ? null : listedAt);
         return wrote ? ScreeningOutcome.WRITTEN : skipped(uuid, "already marked, and the data quality check is off");
+    }
+
+    // A photo whose answer is not an uploaded file's address, such as the bare "<uuid>.jpg" a phone leaves when its upload
+    // did not finish. Nothing is sent to the data quality service, the patient's registration included, and nothing to
+    // Tanuh's model. With the check on the screening is marked QC Fail, so it stops waiting; OCSHR Call Made is left empty
+    // and the job's record of sends untouched, so the edit that brings the photo's address is checked and, if it passes,
+    // handed over like any new screening. A person is told which photo, never its address.
+    private ScreeningOutcome photoNotUploaded(String uuid, int photo, boolean checkOn, Date listedAt, TanuhConcepts concepts) {
+        if (checkOn) {
+            // An edit since is read next, and reported then, so a person is told once.
+            if (changedSince(uuid, listedAt)) return changed(uuid);
+            avniEncounterRepository.patch(uuid, verdict(false, concepts));
+        }
+        logger.warn(String.format("Screening %s: photo %d is not an uploaded file's address; %snot sent to the data quality service or the high-risk model until an edit brings it",
+                uuid, photo, checkOn ? concepts.name(Concept.QC_FAIL) + " written, " : ""));
+        tanuhAlerts.screeningNeedsAPerson(uuid, TanuhAlerts.Reason.PHOTO_NOT_UPLOADED, String.format("photo %d", photo));
+        return checkOn ? ScreeningOutcome.WRITTEN : skipped(uuid, "a photo is not uploaded");
     }
 
     // The retry of a screening whose verdict was written but whose hand-over failed. The screening is read again for

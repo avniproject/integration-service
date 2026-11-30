@@ -1,7 +1,7 @@
 package org.avni_integration_service.tanuh.model;
 
-import java.net.URI;
-import java.net.URISyntaxException;
+import org.avni_integration_service.tanuh.domain.PhotoAddresses;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,19 +22,10 @@ public final class S3Uris {
     // The S3 location of one photo address, or empty when the address is not an S3 object's. The query string (a
     // signature, say) is dropped and the key is decoded.
     public static Optional<String> one(String photoUrl) {
-        if (photoUrl == null || photoUrl.isBlank()) return Optional.empty();
-        URI uri;
-        try {
-            uri = new URI(photoUrl.trim());
-        } catch (URISyntaxException e) {
-            return Optional.empty();
-        }
-        String scheme = uri.getScheme();
-        String host = uri.getHost();
-        String path = uri.getPath();
-        if (host == null || path == null || scheme == null) return Optional.empty();
-        if (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https")) return Optional.empty();
-        Matcher matcher = S3_HOST.matcher(host.toLowerCase());
+        Optional<PhotoAddresses.Address> address = PhotoAddresses.parse(photoUrl);
+        if (address.isEmpty()) return Optional.empty();
+        String path = address.get().path();
+        Matcher matcher = S3_HOST.matcher(address.get().host().toLowerCase());
         if (!matcher.matches()) return Optional.empty();
 
         String bucket = matcher.group(1);

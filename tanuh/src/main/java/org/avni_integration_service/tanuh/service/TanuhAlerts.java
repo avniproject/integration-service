@@ -13,7 +13,7 @@ public class TanuhAlerts {
         HELD_WITH_OTHER_PHOTOS("is held by Tanuh's model service with other photos, which are the ones it scores; the call was made, so it is marked OCSHR Call Made Yes and not sent again"),
         REFUSED("was refused by Tanuh's model service, so it will not be scored; the call was made, so it is marked OCSHR Call Made Yes and not sent again"),
         PHOTO_OUTSIDE_STORAGE("has a photo Avni will not sign, outside the organisation's media storage, so it is not sent to Tanuh's model service"),
-        PHOTO_NOT_UPLOADED("has a photo whose answer is not an uploaded file's address, so it is not sent to the data quality service or Tanuh's model service");
+        PHOTO_NOT_UPLOADED("has a photo whose answer is not an uploaded file's address, such as the bare file name a phone leaves when its upload did not finish, so it is marked QC Fail and not sent to the data quality service or Tanuh's model service until an edit brings the photo's address");
 
         private final String description;
 

@@ -159,6 +159,18 @@ public class ProcessScreeningWithoutTheCheckTest {
         verify(alerts).screeningNeedsAPerson(eq("s1"), eq(TanuhAlerts.Reason.PHOTO_OUTSIDE_STORAGE), anyString());
     }
 
+    // A photo not uploaded leaves the screening unmarked, so the edit that brings the photo's address is handed over.
+    @Test
+    public void aPhotoNotUploadedIsLeftUnmarkedAndReportedWithoutTheCheck() throws Exception {
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(ProcessScreeningTest.row("0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg", "No"))));
+
+        assertEquals(ScreeningOutcome.SKIPPED, worker.processScreening(s, true));
+
+        verifyNoInteractions(dqs, downloader, model);
+        assertTrue(encounters.patchBodies.isEmpty());
+        verify(alerts).screeningNeedsAPerson("s1", TanuhAlerts.Reason.PHOTO_NOT_UPLOADED, "photo 1");
+    }
+
     // A worker's edit of a screening already marked is left alone: no call, no check, nothing written.
     @Test
     public void aScreeningAlreadyMarkedIsLeftAloneAfterAnEdit() throws Exception {

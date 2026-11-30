@@ -165,7 +165,8 @@ public class TanuhScreeningRetryWorkerTest {
     }
 
     // A screening that kept failing because a photo is a bare file name, as a phone leaves it when its upload did not
-    // finish, stops waiting on its retry: it fails QC and is marked not sent, without its record going to the service.
+    // finish, stops waiting on its retry: it is marked QC Fail without anything going to the service, and OCSHR Call
+    // Made is left for the edit that brings the photo.
     @Test
     public void aScreeningWaitingWithAPhotoNotUploadedFailsQcAndStopsWaiting() {
         Map<String, Object> bare = new HashMap<>();
@@ -174,18 +175,32 @@ public class TanuhScreeningRetryWorkerTest {
         encounters.add("s1", Map.of(PHOTOS, List.of(bare)));
         ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.SCREENING_PROCESSING_FAILED);
         waitingAre(record);
-        when(dqs.submit(eq(DqsClient.ORAL_SCREENING), any(Supplier.class))).thenAnswer(invocation -> {
-            ((Supplier<?>) invocation.getArgument(1)).get();
-            return ProcessScreeningTest.passed();
-        });
 
         assertTrue(retryWorker.processWaiting());
 
         verify(errorRecords).delete(record);
-        assertEquals(List.of(ProcessScreeningTest.failVerdict()), encounters.patchBodies);
-        verify(downloader, never()).sign(anyString());
-        verifyNoInteractions(model, errors);
-        verify(alerts).screeningNeedsAPerson(eq("s1"), eq(TanuhAlerts.Reason.PHOTO_NOT_UPLOADED), contains("photo 1"));
+        assertEquals(List.of(Map.of("QC status", "QC Fail", "QC check time", ProcessScreeningTest.CHECK_TIME)), encounters.patchBodies);
+        verifyNoInteractions(dqs, downloader, model, errors);
+        verify(alerts).screeningNeedsAPerson("s1", TanuhAlerts.Reason.PHOTO_NOT_UPLOADED, "photo 1");
+    }
+
+    // The job already marked it QC Fail for a photo not uploaded, so the retry takes the hand-over path: there is nothing
+    // to hand over, and it stops waiting without OCSHR Call Made being written.
+    @Test
+    public void aScreeningTheJobMarkedQcFailForAPhotoNotUploadedStopsWaitingWithoutANo() {
+        Map<String, Object> bare = new HashMap<>();
+        bare.put("Oral Image", "0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg");
+        bare.put("Suspicious Lesion?", "No");
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(bare), "QC status", "QC Fail"));
+        encounters.touch(s, JOB_USER);
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.SCREENING_PROCESSING_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords).delete(record);
+        assertTrue(encounters.patchBodies.isEmpty());
+        verifyNoInteractions(dqs, model, alerts);
     }
 
     @Test

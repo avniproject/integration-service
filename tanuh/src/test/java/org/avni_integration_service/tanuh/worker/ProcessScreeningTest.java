@@ -114,7 +114,7 @@ public class ProcessScreeningTest {
         return subject;
     }
 
-    private static Map<String, Object> row(String image, String suspicious) {
+    static Map<String, Object> row(String image, String suspicious) {
         Map<String, Object> row = new HashMap<>();
         row.put("Oral Image", image);
         row.put("Suspicious Lesion?", suspicious);
@@ -299,7 +299,7 @@ public class ProcessScreeningTest {
     public void aPhotoOutsideS3MarksTheScreeningNotSent() {
         GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(
                 row("https://s3.ap-south-1.amazonaws.com/prod-user-media/tanuh_uat/s1-0.jpg", "No"),
-                row("minio://avni-user-media/t/s1-1.jpg", "No"))));
+                row("https://minio.example.org/avni-user-media/t/s1-1.jpg", "No"))));
         dqsSays(passed());
 
         assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(s, true));
@@ -675,22 +675,117 @@ public class ProcessScreeningTest {
         verify(alerts).screeningNeedsAPerson(eq("s1"), eq(TanuhAlerts.Reason.PHOTO_OUTSIDE_STORAGE), anyString());
     }
 
-    // A photo stored as a bare file name, as a phone leaves it when its upload did not finish, cannot be fetched by the
-    // data quality service. The screening is not sent to it: it fails QC and is marked not sent in one write, and a
-    // person is told. Such a screening waiting in the error queue is settled the same way on its retry.
+    // A photo stored as a bare file name, as a phone leaves it when its upload did not finish: nothing goes to the data
+    // quality service, the registration included, nor to Tanuh's model. The screening is marked QC Fail so it stops
+    // waiting, OCSHR Call Made is left empty and no send is recorded, and a person is told which photo.
     @Test
-    public void aPhotoThatIsNotUploadedFailsQcWithoutBeingSent() throws Exception {
-        Map<String, Object> bare = row("0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg", "No");
+    public void aPhotoNotUploadedFailsQcWithoutBeingSentAnywhere() throws Exception {
         GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(
-                row("https://s3.ap-south-1.amazonaws.com/prod-user-media/tanuh_uat/s1-0.jpg", "No"), bare)));
-        dqsBuildsTheRecord();
+                row("https://s3.ap-south-1.amazonaws.com/prod-user-media/tanuh_uat/s1-0.jpg", "No"),
+                row("0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg", "No"))));
 
         assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(s, true));
 
-        assertEquals(List.of(failVerdict()), encounters.patchBodies);
-        verify(downloader, never()).sign(anyString());
-        verifyNoInteractions(model, errors);
-        verify(alerts).screeningNeedsAPerson(eq("s1"), eq(TanuhAlerts.Reason.PHOTO_NOT_UPLOADED), contains("photo 2"));
+        assertEquals(List.of(verdict("QC Fail")), encounters.patchBodies);
+        assertTrue(sent.find("s1").isEmpty());
+        verifyNoInteractions(dqs, downloader, model, errors);
+        verify(alerts).screeningNeedsAPerson("s1", TanuhAlerts.Reason.PHOTO_NOT_UPLOADED, "photo 2");
+    }
+
+    // The edit that brings the photo's address is a new version: it is checked, and handed over when it passes.
+    @Test
+    public void theEditThatBringsTheUploadedPhotoIsCheckedAndHandedOver() throws Exception {
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(row("0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg", "No"))));
+        worker.processScreening(s, true);
+
+        s.addObservation(PHOTOS, List.of(row("https://s3.ap-south-1.amazonaws.com/prod-user-media/tanuh_uat/s1-0.jpg", "No")));
+        encounters.workerEdits("s1");
+        dqsBuildsTheRecord();
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(encounters.getGeneralEncounter("s1"), true));
+
+        assertEquals(List.of(verdict("QC Fail"), verdict("QC Pass"), callMade("Yes")), encounters.patchBodies);
+        verify(model).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+    }
+
+    private static final String BARE = "0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg";
+
+    // The job's own QC Fail is not a decision on the hand-over: the next time the version is seen it is left alone, with
+    // OCSHR Call Made still empty for the edit that brings the photo.
+    @Test
+    public void theJobsQcFailForAPhotoNotUploadedLeavesTheHandOverOpen() throws Exception {
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(row(BARE, "No"))));
+        worker.processScreening(s, true);
+
+        assertEquals(ScreeningOutcome.SKIPPED, worker.processScreening(encounters.screenings.get("s1"), true));
+
+        assertEquals(List.of(verdict("QC Fail")), encounters.patchBodies);
+        assertTrue(sent.find("s1").isEmpty());
+        verifyNoInteractions(model);
+    }
+
+    // A screening already sent keeps its Yes: the edit that carries a bare file name is marked QC Fail and nothing is sent.
+    @Test
+    public void aSentScreeningEditedToAPhotoNotUploadedKeepsItsYes() throws Exception {
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(row(BARE, "No")), "OCSHR Call Made", "Yes"));
+        sent.attempt("s1", List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg"));
+        sent.answer("s1", Concept.YES);
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(s, true));
+
+        assertEquals(List.of(verdict("QC Fail")), encounters.patchBodies);
+        assertEquals("Yes", encounters.screenings.get("s1").getObservation("OCSHR Call Made"));
+        assertEquals(Optional.of(Concept.YES), recordedAnswer("s1"));
+        verifyNoInteractions(dqs, model);
+    }
+
+    // A send whose answer was lost is still repeated as it was: the edit carrying a bare file name gets its QC Fail, and
+    // the next run, the job having written last, hands over the recorded photos again.
+    @Test
+    public void aSendWhoseAnswerWasLostIsRepeatedAfterAnEditToAPhotoNotUploaded() throws Exception {
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(row(BARE, "No"))));
+        sent.attempt("s1", List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg"));
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(s, true));
+        verifyNoInteractions(model);
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(encounters.screenings.get("s1"), true));
+
+        verify(model).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+        assertEquals(List.of(verdict("QC Fail"), callMade("Yes")), encounters.patchBodies);
+        assertEquals(Optional.of(Concept.YES), recordedAnswer("s1"));
+    }
+
+    // An edit synced while the screening was handled is read next; nothing is written over it and no one is told yet.
+    @Test
+    public void aPhotoNotUploadedOnAScreeningChangedSinceItWasListedWritesNothing() {
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(row(BARE, "No"))));
+        when(subjects.getSubjectOrThrow(anyString())).thenAnswer(invocation -> {
+            encounters.workerEdits("s1");
+            return patient(false);
+        });
+
+        assertEquals(ScreeningOutcome.CHANGED, worker.processScreening(s, true));
+
+        assertTrue(encounters.patchBodies.isEmpty());
+        verifyNoInteractions(dqs, model, alerts);
+    }
+
+    // The guided group, and the "Photo N (image)" slots of screenings captured before the groups, are read the same way.
+    @Test
+    public void aPhotoNotUploadedIsFoundInEveryPhotoLayout() throws Exception {
+        GeneralEncounter guided = encounters.add("s1", Map.of("ORAL SCREENING", List.of(row(BARE, "No"))));
+        GeneralEncounter legacy = encounters.add("s2", Map.of(
+                "Photo 1 (image)", "https://s3.ap-south-1.amazonaws.com/prod-user-media/tanuh_uat/s2-1.jpg",
+                "Photo 2 (image)", BARE));
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(guided, true));
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(legacy, true));
+
+        assertEquals(List.of(verdict("QC Fail"), verdict("QC Fail")), encounters.patchBodies);
+        verify(alerts).screeningNeedsAPerson("s1", TanuhAlerts.Reason.PHOTO_NOT_UPLOADED, "photo 1");
+        verify(alerts).screeningNeedsAPerson("s2", TanuhAlerts.Reason.PHOTO_NOT_UPLOADED, "photo 2");
+        verifyNoInteractions(dqs, model);
     }
 
     @Test

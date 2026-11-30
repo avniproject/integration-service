@@ -3,7 +3,6 @@ package org.avni_integration_service.tanuh.dqs;
 import org.avni_integration_service.tanuh.domain.TanuhConcepts;
 import org.avni_integration_service.tanuh.domain.TanuhConceptsFixture;
 import org.avni_integration_service.avni.domain.GeneralEncounter;
-import org.avni_integration_service.tanuh.service.PhotoNotUploadedException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -128,36 +127,6 @@ public class OralScreeningRecordTest {
 
         assertEquals(List.of("https://s3.ap-south-1.amazonaws.com/t/a.jpg?X-Amz-Signature=signed", "https://s3.ap-south-1.amazonaws.com/t/b.jpg?X-Amz-Signature=signed",
                 "https://s3.ap-south-1.amazonaws.com/t/c.jpg?X-Amz-Signature=signed", "https://s3.ap-south-1.amazonaws.com/t/d.jpg?X-Amz-Signature=signed"), record.get("image_urls"));
-    }
-
-    // A phone whose upload did not finish leaves the bare file name. No record goes with it, and no photo is signed.
-    @Test
-    public void aPhotoThatIsNotAnUploadedFilesAddressStopsTheRecordBeforeAnyPhotoIsSigned() {
-        for (String bare : new String[]{"0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg", "tanuh_uat/a.jpg", "/tanuh_uat/a.jpg",
-                "file:///storage/emulated/0/a.jpg", "https://s3.ap-south-1.amazonaws.com/", "https://minio.example.org/avni/"}) {
-            GeneralEncounter s = screening("s1");
-            s.addObservation(SPLIT_GROUP, rows(photoRow("https://s3.ap-south-1.amazonaws.com/t/a.jpg", "No"), photoRow(bare, "No")));
-            List<String> signed = new java.util.ArrayList<>();
-
-            PhotoNotUploadedException e = assertThrows(PhotoNotUploadedException.class,
-                    () -> OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), url -> { signed.add(url); return SIGN.apply(url); }), bare);
-            assertTrue(e.getMessage().contains("photo 2"), bare);
-            assertEquals(List.of(), signed, bare);
-        }
-    }
-
-    // Any storage Avni signs for: S3 in each of its shapes, or MinIO on a self-hosted Avni.
-    @Test
-    public void aPhotoInS3OrMinioIsSigned() {
-        for (String stored : new String[]{"https://s3.ap-south-1.amazonaws.com/prod-user-media/tanuh_uat/a.jpg",
-                "https://prod-user-media.s3.amazonaws.com/tanuh_uat/a.jpg", "https://minio.example.org/avni-user-media/tanuh/a.jpg",
-                "http://localhost:9000/avni-user-media/tanuh/a.jpg"}) {
-            GeneralEncounter s = screening("s1");
-            s.addObservation(SPLIT_GROUP, rows(photoRow(stored, "No")));
-
-            assertEquals(List.of(stored + "?X-Amz-Signature=signed"),
-                    OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), SIGN).get("image_urls"), stored);
-        }
     }
 
     @Test
