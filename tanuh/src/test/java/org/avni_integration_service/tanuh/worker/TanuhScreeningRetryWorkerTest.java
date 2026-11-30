@@ -1,7 +1,6 @@
 package org.avni_integration_service.tanuh.worker;
 
 import org.avni_integration_service.tanuh.domain.TanuhConceptsFixture;
-import org.avni_integration_service.avni.client.AvniLoginRefusedException;
 import org.avni_integration_service.avni.domain.GeneralEncounter;
 import org.avni_integration_service.avni.domain.Subject;
 import org.avni_integration_service.avni.repository.AvniSubjectRepository;
@@ -373,40 +372,6 @@ public class TanuhScreeningRetryWorkerTest {
 
         verify(errorRecords, never()).delete(first);
         verify(errorRecords).delete(second);
-    }
-
-    // #135: a login Avni refused even after signing in again failed every remaining read, about 1,100 a run, and the
-    // burst tripped the firewall for every integration on the server.
-    @Test
-    public void aLoginAvniRefusesStopsTheRunAtTheFirstScreening() {
-        screening("s1", "No");
-        screening("s2", "No");
-        ErrorRecord first = waiting("s1", ErrorTypeFollowUpStep.Process);
-        ErrorRecord second = waiting("s2", ErrorTypeFollowUpStep.Process);
-        waitingAre(first, second);
-        encounters.failReadsWith = new AvniLoginRefusedException("Avni refused GET after signing in again", null);
-
-        assertThrows(IllegalStateException.class, () -> retryWorker.processWaiting());
-
-        verify(errors).errorOccurred(eq("s1"), eq(TanuhErrorService.SCREENING_PROCESSING_FAILED), startsWith("AvniLoginRefusedException"));
-        verify(errors, never()).errorOccurred(eq("s2"), anyString(), anyString());
-        verify(errorRecords, never()).delete(any(ErrorRecord.class));
-        verifyNoInteractions(dqs, model);
-    }
-
-    @Test
-    public void aWriteAvniRefusesStopsTheRunBeforeTheNextScreening() throws Exception {
-        screening("s1", "No");
-        screening("s2", "No");
-        dqsPasses();
-        waitingAre(waiting("s1", ErrorTypeFollowUpStep.Process), waiting("s2", ErrorTypeFollowUpStep.Process));
-        encounters.failNextPatchWith = new AvniLoginRefusedException("Avni refused PATCH after signing in again", null);
-
-        assertThrows(IllegalStateException.class, () -> retryWorker.processWaiting());
-
-        verify(dqs, times(1)).submit(eq(DqsClient.ORAL_SCREENING), any(Supplier.class));
-        verify(errors, never()).errorOccurred(eq("s2"), anyString(), anyString());
-        assertTrue(encounters.patchedUuids.isEmpty());
     }
 
     @Test

@@ -73,21 +73,11 @@ public class AvniHttpClient {
         }
     }
 
-    // Tried once more only. A sign-in that fails, or a 401 to a fresh login, is not a stale token, so it is thrown for
-    // the job to stop its run on: every later call would sign in again and fail the same way.
+    // Tried once more only: a 401 to a fresh login is not a stale token, so it is thrown as it is
     private <T> ResponseEntity<T> exchangeAfterSigningInAgain(Class<T> returnType, URI uri, HttpMethod method, String json) {
         getAvniSession().clearAuthInformation();
-        HttpEntity<String> requestEntity;
         try {
-            requestEntity = getRequestEntity(json);
-        } catch (RuntimeException e) {
-            throw new AvniLoginRefusedException(String.format("Signing in again failed for %s %s", method.name(), uri), e);
-        }
-        try {
-            return restTemplate.exchange(uri, method, requestEntity, returnType);
-        } catch (HttpClientErrorException.Unauthorized e) {
-            logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
-            throw new AvniLoginRefusedException(String.format("Avni refused %s %s after signing in again", method.name(), uri), e);
+            return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
         } catch (Exception e) {
             logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
             throw e;

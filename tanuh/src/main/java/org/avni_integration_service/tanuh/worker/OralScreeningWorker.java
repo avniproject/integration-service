@@ -1,7 +1,6 @@
 package org.avni_integration_service.tanuh.worker;
 
 import org.apache.log4j.Logger;
-import org.avni_integration_service.avni.client.AvniLoginRefusedException;
 import org.avni_integration_service.avni.domain.GeneralEncounter;
 import org.avni_integration_service.avni.domain.Subject;
 import org.avni_integration_service.avni.repository.AvniEncounterRepository;
@@ -431,13 +430,9 @@ public class OralScreeningWorker {
         return ScreeningOutcome.SKIPPED;
     }
 
-    // A login Avni refuses even after signing in again fails every screening after this one too, so the run stops
-    // here instead of sending each of them (#135): the burst once tripped the firewall for every integration.
     private ScreeningOutcome failed(String uuid, String errorTypeName, Exception e) {
         logger.error(String.format("Screening %s waits for a retry: %s", uuid, errorTypeName), e);
         tanuhErrorService.errorOccurred(uuid, errorTypeName, String.format("%s: %s", e.getClass().getSimpleName(), e.getMessage()));
-        if (AvniLoginRefusedException.isCauseOf(e))
-            throw new IllegalStateException(String.format("Avni refused the job's login at screening %s, so the run stops", uuid), e);
         return ScreeningOutcome.FAILED;
     }
 }

@@ -1,7 +1,6 @@
 package org.avni_integration_service.tanuh.worker;
 
 import org.apache.log4j.Logger;
-import org.avni_integration_service.avni.client.AvniLoginRefusedException;
 import org.avni_integration_service.avni.domain.GeneralEncounter;
 import org.avni_integration_service.avni.repository.AvniEncounterRepository;
 import org.avni_integration_service.avni.worker.ErrorRecordWorker;
@@ -74,9 +73,6 @@ public class TanuhScreeningRetryWorker implements ErrorRecordWorker {
         } catch (RuntimeException e) {
             logger.error(String.format("Screening %s could not be read for its retry", uuid), e);
             tanuhErrorService.errorOccurred(uuid, TanuhErrorService.SCREENING_PROCESSING_FAILED, String.format("%s: %s", e.getClass().getSimpleName(), e.getMessage()));
-            // Every screening after this one would be refused too, so the run stops instead of reading each (#135).
-            if (AvniLoginRefusedException.isCauseOf(e))
-                throw new IllegalStateException(String.format("Avni refused the job's login at screening %s, so the run stops", uuid), e);
             return false;
         }
         if (Boolean.TRUE.equals(screening.getVoided())) return settle(errorRecord, "deleted");

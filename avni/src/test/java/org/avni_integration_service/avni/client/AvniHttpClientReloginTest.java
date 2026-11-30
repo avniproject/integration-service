@@ -72,31 +72,6 @@ public class AvniHttpClientReloginTest {
     }
 
     @Test
-    public void a401AfterSigningInAgainIsThrownAsARefusedLoginWithoutAThirdCall() {
-        avniAnswers(unauthorized(), unauthorized());
-
-        AvniLoginRefusedException e = assertThrows(AvniLoginRefusedException.class, () -> avniHttpClient.get("/api/encounter/abc", String.class));
-
-        assertTrue(e.getCause() instanceof HttpClientErrorException.Unauthorized);
-        verify(restTemplate, times(2)).exchange(any(URI.class), any(HttpMethod.class), any(HttpEntity.class), eq(String.class));
-    }
-
-    // A changed password: the sign-in itself fails, so the call is not repeated and the job is told to stop.
-    @Test
-    public void aSignInThatFailsIsThrownAsARefusedLoginWithoutRepeatingTheCall() {
-        AvniHttpClient client = spy(avniHttpClient);
-        doReturn(true).when(session).getAuthWithAvni();
-        doReturn("expired-token").doThrow(new RuntimeException("NotAuthorizedException: Incorrect username or password"))
-                .when(client).fetchAuthToken();
-        avniAnswers(unauthorized());
-
-        AvniLoginRefusedException e = assertThrows(AvniLoginRefusedException.class, () -> client.get("/api/encounter/abc", String.class));
-
-        assertTrue(e.getCause().getMessage().contains("Incorrect username or password"));
-        verify(restTemplate, times(1)).exchange(any(URI.class), any(HttpMethod.class), any(HttpEntity.class), eq(String.class));
-    }
-
-    @Test
     public void anyOtherRefusalIsThrownAsItIsWithoutSigningInAgain() {
         avniAnswers(HttpClientErrorException.create(HttpStatus.FORBIDDEN, "Forbidden", HttpHeaders.EMPTY, new byte[0], null));
 
