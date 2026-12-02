@@ -18,7 +18,8 @@
 --      start at the restart would never read it, so it would never reach the physician.
 --
 --   5. The data quality check is off for now (dqs_enabled 'false', decided 17 Nov 2026): leave dqs_api_url empty. To switch
---      it on later, set dqs_api_url and dqs_enabled 'true' (docs/tanuh-runbook.md, "The data quality service").
+--      it on later, set dqs_api_url to https://samvit-dqs.tanuh.ai and dqs_enabled 'true' (docs/tanuh-runbook.md,
+--      "The data quality service").
 --   6. Replace <OCSHR_API_URL> with the model service's address from Tanuh's guide on PE-248, and
 --      <OCSHR_CREDENTIAL_CONFIG_JSON> with Tanuh's credential file, its JSON pasted whole; it holds no secret.
 --      Replace <HIGH_RISK_AVNI_USER> with the Avni user Tanuh's service writes production's results as. It is not

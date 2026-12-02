@@ -12,8 +12,8 @@
 --   3. Run this just before the restart that switches Tanuh on. The first run reads screenings
 --      changed after this moment, in UTC whatever the session's time zone.
 --
---   4. The data quality check is on, against the staging data quality service: replace <DQS_API_URL> with its address,
---      https://16.4.119.236 at the time of writing (docs/tanuh-runbook.md, "The data quality service"). Before the restart,
+--   4. The data quality check is on, against the staging data quality service at https://samvit-dqs-staging.tanuh.ai
+--      (docs/tanuh-runbook.md, "The data quality service"). Before the restart,
 --      let the job user into that service ("Letting the job user in"); until then every screening waits with
 --      DataQualityCallFailed. The organisation's tenant there is samvit-staging. The organisation needs the QC questions
 --      the job writes (docs/tanuh-runbook.md, section 2, step 1).
@@ -55,7 +55,7 @@ CROSS JOIN (VALUES
     ('main.scheduled.job.cron', '0 */15 * * * ?', false),
     ('error.scheduled.job.cron', '0 5/15 * * * ?', false),
     ('dqs_enabled', 'true', false),
-    ('dqs_api_url', '<DQS_API_URL>', false),
+    ('dqs_api_url', 'https://samvit-dqs-staging.tanuh.ai', false),
     ('dqs_tenant', 'samvit-staging', false),
     ('qc_fail_rules', 'ST-001,QC-030', false),
     ('breast_cancer_screening_qc_fail_rules', 'ST-001', false)

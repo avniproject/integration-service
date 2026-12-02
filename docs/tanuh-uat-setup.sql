@@ -14,8 +14,10 @@
 --   4. If review booking has already stopped on UAT, start from the moment it stopped instead (Step 3).
 --      A screening referred in between booked no review and would otherwise never reach the physician.
 --
---   5. The data quality check is off for now (dqs_enabled 'false', decided 17 Nov 2026): leave dqs_api_url empty. To switch
---      it on later, set dqs_api_url and dqs_enabled 'true' (docs/tanuh-runbook.md, "The data quality service").
+--   5. The data quality check is on, against the staging data quality service at https://samvit-dqs-uat.tanuh.ai
+--      (docs/tanuh-runbook.md, "The data quality service"). Before the restart, let the job user into that service
+--      ("Letting the job user in"); until then every screening waits with DataQualityCallFailed. The organisation's
+--      tenant there is samvit-uat. The organisation needs the QC questions the job writes (section 2, step 1).
 --   6. Replace <OCSHR_API_URL> with the model service's address from Tanuh's guide on PE-248, and
 --      <OCSHR_CREDENTIAL_CONFIG_JSON> with Tanuh's credential file, its JSON pasted whole; it holds no secret.
 --      Replace <HIGH_RISK_AVNI_USER> with the Avni user Tanuh's service writes its results as: highrisk@tanuh_uat.
@@ -59,8 +61,8 @@ CROSS JOIN (VALUES
     ('ocshr_credential_config', '<OCSHR_CREDENTIAL_CONFIG_JSON>', false),
     ('high_risk_avni_user', '<HIGH_RISK_AVNI_USER>', false),
     ('avni_organisation_id', '<AVNI_ORGANISATION_ID>', false),
-    ('dqs_enabled', 'false', false),
-    ('dqs_api_url', '', false),
+    ('dqs_enabled', 'true', false),
+    ('dqs_api_url', 'https://samvit-dqs-uat.tanuh.ai', false),
     ('dqs_tenant', 'samvit-uat', false),
     ('qc_fail_rules', 'ST-001,QC-030', false),
     ('breast_cancer_screening_qc_fail_rules', 'ST-001', false)
