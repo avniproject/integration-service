@@ -72,11 +72,16 @@ public class AvniGoonjMainJob {
             avniHttpClient.setAvniSession(goonjAvniSessionFactory.createSession());
 
             List<IntegrationTask> tasks = IntegrationTask.getTasks(goonjConfig.getTasks());
-            processDemandAndDispatch(tasks);
-            processActivity(tasks);
-            processDispatchReceiptAndDistribution(tasks);
-            processInventory(tasks);
-            healthCheckService.success(goonjConfig.getIntegrationSystem().getName().toLowerCase());
+            // Each task catches its own errors so the others still run; report the run as failed if any of them failed
+            boolean allTasksSucceeded = processDemandAndDispatch(tasks);
+            allTasksSucceeded &= processActivity(tasks);
+            allTasksSucceeded &= processDispatchReceiptAndDistribution(tasks);
+            allTasksSucceeded &= processInventory(tasks);
+            String healthCheckSlug = goonjConfig.getIntegrationSystem().getName().toLowerCase();
+            if (allTasksSucceeded)
+                healthCheckService.success(healthCheckSlug);
+            else
+                healthCheckService.failure(healthCheckSlug);
         } catch (Throwable e) {
             logger.error("Failed AvniGoonjMainJob", e);
             bugsnag.notify(e);
@@ -106,7 +111,7 @@ public class AvniGoonjMainJob {
                         HealthCheckService.Status.FAILURE : HealthCheckService.Status.SUCCESS);
     }
 
-    private void processDemandAndDispatch(List<IntegrationTask> tasks) {
+    private boolean processDemandAndDispatch(List<IntegrationTask> tasks) {
         try {
             if (hasTask(tasks, IntegrationTask.GoonjDemand)) {
                 logger.info("Processing GoonjDemand");
@@ -128,25 +133,29 @@ public class AvniGoonjMainJob {
                  */
                 dispatchWorker.performAllProcesses();
             }
+            return true;
         } catch (Throwable e) {
             logger.error("Failed processDemandAndDispatch", e);
             bugsnag.notify(e);
+            return false;
         }
     }
 
-    private void processActivity(List<IntegrationTask> tasks) {
+    private boolean processActivity(List<IntegrationTask> tasks) {
         try {
             if (hasTask(tasks, IntegrationTask.AvniActivity)) {
                 logger.info("Processing AvniActivity");
                 activityWorker.performAllProcesses();
             }
+            return true;
         } catch (Throwable e) {
             logger.error("Failed processActivity", e);
             bugsnag.notify(e);
+            return false;
         }
     }
 
-    private void processDispatchReceiptAndDistribution(List<IntegrationTask> tasks) {
+    private boolean processDispatchReceiptAndDistribution(List<IntegrationTask> tasks) {
         try {
             if (hasTask(tasks, IntegrationTask.AvniDispatchReceipt)) {
                 logger.info("Processing AvniDispatchReceipt");
@@ -156,21 +165,25 @@ public class AvniGoonjMainJob {
                 logger.info("Processing AvniDistribution");
                 distributionWorker.performAllProcesses();
             }
+            return true;
         } catch (Throwable e) {
             logger.error("Failed processDispatchReceiptAndDistribution", e);
             bugsnag.notify(e);
+            return false;
         }
     }
 
-    private void processInventory(List<IntegrationTask> tasks) {
+    private boolean processInventory(List<IntegrationTask> tasks) {
         try {
             if (hasTask(tasks, IntegrationTask.GoonjInventory)) {
                 logger.info("Processing GoonjInventory");
                 inventoryWorker.performAllProcesses();
             }
+            return true;
         } catch (Throwable e) {
             logger.error("Failed processInventory", e);
             bugsnag.notify(e);
+            return false;
         }
     }
 
