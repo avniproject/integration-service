@@ -25,11 +25,13 @@ public class AvniTanuhErrorJob {
     private final TanuhContextProvider tanuhContextProvider;
     private final TanuhScreeningRetryWorker tanuhScreeningRetryWorker;
     private final TanuhConceptsLoader tanuhConceptsLoader;
+    private final TanuhRunFailures tanuhRunFailures;
 
     public AvniTanuhErrorJob(Bugsnag bugsnag, HealthCheckService healthCheckService,
                              TanuhAvniSessionFactory tanuhAvniSessionFactory, AvniHttpClient avniHttpClient,
                              TanuhContextProvider tanuhContextProvider, TanuhScreeningRetryWorker tanuhScreeningRetryWorker,
-                             TanuhConceptsLoader tanuhConceptsLoader) {
+                             TanuhConceptsLoader tanuhConceptsLoader,
+                             TanuhRunFailures tanuhRunFailures) {
         this.bugsnag = bugsnag;
         this.healthCheckService = healthCheckService;
         this.tanuhAvniSessionFactory = tanuhAvniSessionFactory;
@@ -37,6 +39,7 @@ public class AvniTanuhErrorJob {
         this.tanuhContextProvider = tanuhContextProvider;
         this.tanuhScreeningRetryWorker = tanuhScreeningRetryWorker;
         this.tanuhConceptsLoader = tanuhConceptsLoader;
+        this.tanuhRunFailures = tanuhRunFailures;
     }
 
     public void execute(TanuhConfig tanuhConfig) {
@@ -47,7 +50,9 @@ public class AvniTanuhErrorJob {
             avniHttpClient.setAvniSession(tanuhAvniSessionFactory.createSession());
             IntegrationContext.set(tanuhConfig.getIntegrationSystem());
             tanuhContextProvider.setConcepts(tanuhConceptsLoader.load(tanuhConfig.getIntegrationSystem()));
-            if (tanuhScreeningRetryWorker.processWaiting()) {
+            boolean allRetried = tanuhScreeningRetryWorker.processWaiting();
+            tanuhRunFailures.clear(tanuhConfig.getErrorJobHealthCheckSlug());
+            if (allRetried) {
                 healthCheckService.success(tanuhConfig.getErrorJobHealthCheckSlug());
                 logger.info(format("Tanuh Error Job Ended: %s", name));
             } else {
@@ -56,8 +61,13 @@ public class AvniTanuhErrorJob {
             }
         } catch (Exception e) {
             healthCheckService.failure(tanuhConfig.getErrorJobHealthCheckSlug());
-            logger.error(format("Tanuh Error Job Errored: %s", name), e);
-            bugsnag.notify(e);
+            if (tanuhRunFailures.isRepeat(tanuhConfig.getErrorJobHealthCheckSlug(), e)) {
+                logger.error(format("Tanuh Error Job Errored: %s, the same failure as its last run, reported then: %s",
+                        name, TanuhRunFailures.abbreviate(TanuhRunFailures.describe(e))));
+            } else {
+                logger.error(format("Tanuh Error Job Errored: %s", name), e);
+                bugsnag.notify(e);
+            }
         } finally {
             AvniHttpClient.removeAvniSession();
             TanuhContextProvider.clear();

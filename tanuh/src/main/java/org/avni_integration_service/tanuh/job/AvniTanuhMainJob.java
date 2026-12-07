@@ -27,11 +27,13 @@ public class AvniTanuhMainJob {
     private final OralScreeningWorker oralScreeningWorker;
     private final BreastCancerScreeningWorker breastCancerScreeningWorker;
     private final TanuhConceptsLoader tanuhConceptsLoader;
+    private final TanuhRunFailures tanuhRunFailures;
 
     public AvniTanuhMainJob(Bugsnag bugsnag, HealthCheckService healthCheckService,
                             TanuhAvniSessionFactory tanuhAvniSessionFactory, AvniHttpClient avniHttpClient,
                             TanuhContextProvider tanuhContextProvider, OralScreeningWorker oralScreeningWorker,
-                            BreastCancerScreeningWorker breastCancerScreeningWorker, TanuhConceptsLoader tanuhConceptsLoader) {
+                            BreastCancerScreeningWorker breastCancerScreeningWorker, TanuhConceptsLoader tanuhConceptsLoader,
+                            TanuhRunFailures tanuhRunFailures) {
         this.bugsnag = bugsnag;
         this.healthCheckService = healthCheckService;
         this.tanuhAvniSessionFactory = tanuhAvniSessionFactory;
@@ -40,6 +42,7 @@ public class AvniTanuhMainJob {
         this.oralScreeningWorker = oralScreeningWorker;
         this.breastCancerScreeningWorker = breastCancerScreeningWorker;
         this.tanuhConceptsLoader = tanuhConceptsLoader;
+        this.tanuhRunFailures = tanuhRunFailures;
     }
 
     public void execute(TanuhConfig tanuhConfig) {
@@ -65,12 +68,18 @@ public class AvniTanuhMainJob {
                 else failure.addSuppressed(e);
             }
             if (failure != null) throw failure;
+            tanuhRunFailures.clear(tanuhConfig.getMainJobHealthCheckSlug());
             healthCheckService.success(tanuhConfig.getMainJobHealthCheckSlug());
             logger.info(format("Tanuh Main Job Ended: %s", name));
         } catch (Exception e) {
             healthCheckService.failure(tanuhConfig.getMainJobHealthCheckSlug());
-            logger.error(format("Tanuh Main Job Errored: %s", name), e);
-            bugsnag.notify(e);
+            if (tanuhRunFailures.isRepeat(tanuhConfig.getMainJobHealthCheckSlug(), e)) {
+                logger.error(format("Tanuh Main Job Errored: %s, the same failure as its last run, reported then: %s",
+                        name, TanuhRunFailures.abbreviate(TanuhRunFailures.describe(e))));
+            } else {
+                logger.error(format("Tanuh Main Job Errored: %s", name), e);
+                bugsnag.notify(e);
+            }
         } finally {
             AvniHttpClient.removeAvniSession();
             TanuhContextProvider.clear();
