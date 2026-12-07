@@ -23,14 +23,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
+import org.mockito.stubbing.Answer;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,7 +62,25 @@ public class AvniTanuhJobsTest {
     @Mock
     private TanuhConceptsLoader conceptsLoader;
     private final TanuhContextProvider contextProvider = new TanuhContextProvider();
-    private final TanuhRunFailures failures = new TanuhRunFailures();
+    private static final Instant T = Instant.parse("2026-12-07T10:00:00Z");
+    private final Clock[] now = {Clock.fixed(T, ZoneOffset.UTC)};
+    private final Clock testClock = new Clock() {
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now[0].instant();
+        }
+    };
+    private final TanuhRunFailures failures = new TanuhRunFailures(testClock);
     private final List<LoggingEvent> errors = new ArrayList<>();
     private final AppenderSkeleton errorCollector = new AppenderSkeleton() {
         @Override
@@ -310,7 +334,7 @@ public class AvniTanuhJobsTest {
         assertEquals(3, errors.size());
         assertEquals(1, errorsWithAStackTrace());
         errors.stream().filter(e -> e.getThrowableInformation() == null).forEach(e -> {
-            assertTrue(e.getRenderedMessage().contains("the same failure as its last run"));
+            assertTrue(e.getRenderedMessage().contains("the same failure it reported in full at"));
             assertTrue(e.getRenderedMessage().contains("no row for qc_status"));
         });
     }
@@ -386,12 +410,18 @@ public class AvniTanuhJobsTest {
         verify(bugsnag, times(2)).notify(any(Throwable.class));
     }
 
+    private void advance(Duration d) {
+        now[0] = Clock.fixed(now[0].instant().plus(d), ZoneOffset.UTC);
+    }
+
     @Test
     public void aRefusedSignInThatDiffersOnlyByRequestIdIsARepeat() {
-        when(sessionFactory.createSession()).thenAnswer(invocation -> {
+        Answer<Object> refused = invocation -> {
             throw new RuntimeException("Incorrect username or password. (Service: AWSCognitoIdentityProvider; Status Code: 400; "
                     + "Error Code: NotAuthorizedException; Request ID: " + UUID.randomUUID() + "; Proxy: null)");
-        });
+        };
+        doAnswer(refused).when(worker).processNew();
+        doAnswer(refused).when(breastCancerScreeningWorker).processNew();
         mainJob().execute(config("tanuh_uat_local"));
         mainJob().execute(config("tanuh_uat_local"));
 
@@ -404,9 +434,70 @@ public class AvniTanuhJobsTest {
         mainJob().execute(config("tanuh_uat_local"));
         mainJob().execute(config("tanuh_uat_local"));
 
-        String prefix = "Tanuh Main Job Errored: tanuh_uat_local, the same failure as its last run, reported then: ";
+        String prefix = "Tanuh Main Job Errored: tanuh_uat_local, the same failure it reported in full at " + T + ": ";
         String repeat = errors.get(1).getRenderedMessage();
-        assertTrue(repeat.length() <= prefix.length() + 301);
-        assertTrue(repeat.endsWith("…"));
+        assertEquals(prefix.length() + 300 + 3, repeat.length());
+        assertTrue(repeat.endsWith("..."));
+    }
+
+    @Test
+    public void aFailureStillRepeatingSixHoursAfterItsFullReportIsReportedInFullAgain() {
+        conceptsFailWith(NO_ROW);
+        mainJob().execute(config("tanuh_uat_local"));
+        advance(Duration.ofHours(5).plusMinutes(59));
+        mainJob().execute(config("tanuh_uat_local"));
+        verify(bugsnag, times(1)).notify(any(Throwable.class));
+        assertEquals(1, errorsWithAStackTrace());
+
+        advance(Duration.ofMinutes(1));
+        mainJob().execute(config("tanuh_uat_local"));
+        verify(bugsnag, times(2)).notify(any(Throwable.class));
+        assertEquals(2, errorsWithAStackTrace());
+        assertNotNull(errors.get(2).getThrowableInformation());
+
+        mainJob().execute(config("tanuh_uat_local"));
+        verify(bugsnag, times(2)).notify(any(Throwable.class));
+        assertEquals(2, errorsWithAStackTrace());
+    }
+
+    @Test
+    public void aRepeatLineNamesWhenTheFailureWasReportedInFull() {
+        conceptsFailWith(NO_ROW);
+        mainJob().execute(config("tanuh_uat_local"));
+        advance(Duration.ofMinutes(10));
+        mainJob().execute(config("tanuh_uat_local"));
+
+        assertTrue(errors.get(1).getRenderedMessage().contains(T.toString()));
+    }
+
+    @Test
+    public void aChangedCauseUnderTheSameMessageIsReportedAgain() {
+        String[] cause = {"Connection refused"};
+        when(conceptsLoader.load(any())).thenAnswer(invocation -> {
+            throw new RuntimeException("Could not open JPA EntityManager", new RuntimeException(cause[0]));
+        });
+        mainJob().execute(config("tanuh_uat_local"));
+        cause[0] = "password authentication failed";
+        mainJob().execute(config("tanuh_uat_local"));
+
+        verify(bugsnag, times(2)).notify(any(Throwable.class));
+    }
+
+    @Test
+    public void theRetryJobRepeatsWithinSixHoursAndReportsAgainAfter() {
+        when(retryWorker.processWaiting()).thenAnswer(invocation -> {
+            throw new RuntimeException("error records unreadable");
+        });
+        errorJob().execute(config("Tanuh_Prod_Local"));
+        advance(Duration.ofHours(5).plusMinutes(59));
+        errorJob().execute(config("Tanuh_Prod_Local"));
+        verify(bugsnag, times(1)).notify(any(Throwable.class));
+        assertTrue(errors.get(1).getRenderedMessage().startsWith("Tanuh Error Job Errored: Tanuh_Prod_Local, the same failure it reported in full at " + T));
+
+        advance(Duration.ofMinutes(1));
+        errorJob().execute(config("Tanuh_Prod_Local"));
+        verify(bugsnag, times(2)).notify(any(Throwable.class));
+        errorJob().execute(config("Tanuh_Prod_Local"));
+        verify(bugsnag, times(2)).notify(any(Throwable.class));
     }
 }

@@ -12,6 +12,9 @@ import org.avni_integration_service.tanuh.worker.TanuhScreeningRetryWorker;
 import org.avni_integration_service.util.HealthCheckService;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.util.Optional;
+
 import static java.lang.String.format;
 
 @Component
@@ -61,9 +64,10 @@ public class AvniTanuhErrorJob {
             }
         } catch (Exception e) {
             healthCheckService.failure(tanuhConfig.getErrorJobHealthCheckSlug());
-            if (tanuhRunFailures.isRepeat(tanuhConfig.getErrorJobHealthCheckSlug(), e)) {
-                logger.error(format("Tanuh Error Job Errored: %s, the same failure as its last run, reported then: %s",
-                        name, TanuhRunFailures.abbreviate(TanuhRunFailures.describe(e))));
+            Optional<Instant> reportedAt = tanuhRunFailures.reportedInFullAt(tanuhConfig.getErrorJobHealthCheckSlug(), e);
+            if (reportedAt.isPresent()) {
+                logger.error(format("Tanuh Error Job Errored: %s, the same failure it reported in full at %s: %s",
+                        name, reportedAt.get(), TanuhRunFailures.abbreviate(TanuhRunFailures.describe(e))));
             } else {
                 logger.error(format("Tanuh Error Job Errored: %s", name), e);
                 bugsnag.notify(e);
