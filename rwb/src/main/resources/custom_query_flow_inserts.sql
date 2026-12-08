@@ -240,49 +240,42 @@ work_orders AS (
       AND i.organisation_id = :org_id
       AND i.is_voided = false
 ),
-work_order_last_recording AS (
-    SELECT e.individual_id AS work_order_id, MAX(e.encounter_date_time) AS last_recorded
-    FROM work_orders wo
-             JOIN encounter e ON e.individual_id = wo.work_order_id
+-- One pass over recordings and endlines per work order; row-by-row matching blew past the 3 s server limit
+work_order_stats AS MATERIALIZED (
+    SELECT wo.user_id,
+           MAX(e.encounter_date_time) FILTER (WHERE et.name <> ''Work order endline'') AS last_recorded,
+           COUNT(*) FILTER (WHERE et.name = ''Work order endline'') AS endlines
+    FROM encounter e
              JOIN encounter_type et ON et.id = e.encounter_type_id
-    WHERE et.name IN (''Work order daily Recording - Machine'', ''Work order daily Recording - Farmer'')
+             JOIN work_orders wo ON wo.work_order_id = e.individual_id
+    WHERE et.name IN (''Work order daily Recording - Machine'', ''Work order daily Recording - Farmer'', ''Work order endline'')
       AND et.organisation_id = :org_id
       AND et.is_voided = false
       AND e.is_voided = false
       AND e.organisation_id = :org_id
-    GROUP BY e.individual_id
-),
-work_order_endlines AS (
-    SELECT DISTINCT e.individual_id AS work_order_id
-    FROM work_orders wo
-             JOIN encounter e ON e.individual_id = wo.work_order_id
-             JOIN encounter_type et ON et.id = e.encounter_type_id
-    WHERE et.name = ''Work order endline''
-      AND et.organisation_id = :org_id
-      AND et.is_voided = false
-      AND e.is_voided = false
-      AND e.organisation_id = :org_id
+    GROUP BY wo.user_id, e.individual_id
 ),
 nudge_worthy_users AS (
-    SELECT DISTINCT wo.user_id
-    FROM work_orders wo
-             JOIN work_order_last_recording wlr ON wo.work_order_id = wlr.work_order_id
-             LEFT JOIN work_order_endlines woe ON wo.work_order_id = woe.work_order_id
-    WHERE woe.work_order_id IS NULL
-      AND wlr.last_recorded < now() - INTERVAL ''5 DAYS''
+    SELECT DISTINCT user_id
+    FROM work_order_stats
+    WHERE endlines = 0
+      AND last_recorded < now() - INTERVAL ''5 DAYS''
+),
+-- Collected once: under the org role a per-user NOT EXISTS rescanned flow_request_queue for every user
+recently_nudged AS MATERIALIZED (
+    SELECT DISTINCT mr.receiver_id AS user_id
+    FROM flow_request_queue frq
+    JOIN message_receiver mr ON mr.id = frq.message_receiver_id
+    WHERE mr.receiver_type = ''User''
+      AND frq.flow_id = :flow_id
+      AND frq.is_voided = false AND frq.delivery_status = ''Sent''
+      AND frq.created_date_time > now() - INTERVAL ''3 DAYS''
 )
 SELECT pu.user_id, pu.first_name
 FROM primary_users pu
 JOIN nudge_worthy_users nwu ON pu.user_id = nwu.user_id
-WHERE NOT EXISTS (
-    SELECT 1 FROM message_receiver mr
-    JOIN flow_request_queue frq ON frq.message_receiver_id = mr.id
-    WHERE mr.receiver_id = pu.user_id
-      AND mr.receiver_type = ''User''
-      AND frq.flow_id = :flow_id
-      AND frq.is_voided = false AND frq.delivery_status = ''Sent''
-      AND frq.created_date_time > now() - INTERVAL ''3 DAYS''
-);',
+LEFT JOIN recently_nudged rn ON rn.user_id = pu.user_id
+WHERE rn.user_id IS NULL;',
 :org_id, false, 0, 1, 1, now(), now()),
 
 
@@ -363,41 +356,44 @@ WHERE ec.farmers > 0 AND ec.machines > 0
       AND u.disabled_in_cognito = false
       AND u.is_voided = false
       AND u.organisation_id = :org_id
+),
+work_orders AS MATERIALIZED (
+    SELECT i.id AS work_order_id, i.created_by_id AS user_id
+    FROM individual i
+             JOIN subject_type st ON st.id = i.subject_type_id
+    WHERE st.name = ''Work Order''
+      AND i.organisation_id = :org_id
+      AND i.is_voided = false
+),
+endlined AS MATERIALIZED (
+    SELECT DISTINCT e.individual_id AS work_order_id
+    FROM encounter e
+             JOIN encounter_type et ON et.id = e.encounter_type_id
+    WHERE et.name = ''Work order endline''
+      AND et.organisation_id = :org_id
+      AND et.is_voided = false
+      AND e.organisation_id = :org_id
+      AND e.is_voided = false
+),
+-- Users whose every work order has an endline; built once instead of per-user NOT EXISTS (20 s for gdgs25-26)
+all_endlined_users AS (
+    SELECT wo.user_id
+    FROM work_orders wo
+             LEFT JOIN endlined en ON en.work_order_id = wo.work_order_id
+    GROUP BY wo.user_id
+    HAVING bool_and(en.work_order_id IS NOT NULL)
+),
+already_sent AS MATERIALIZED (
+    SELECT DISTINCT mr.receiver_id AS user_id
+    FROM flow_request_queue frq
+             JOIN message_receiver mr ON mr.id = frq.message_receiver_id
+    WHERE mr.receiver_type = ''User''
+      AND frq.flow_id = :flow_id
+      AND frq.is_voided = false AND frq.delivery_status = ''Sent''
 )
 SELECT pu.user_id, pu.first_name
 FROM primary_users pu
-WHERE EXISTS (
-    SELECT 1 FROM individual i
-    JOIN subject_type st ON st.id = i.subject_type_id
-    WHERE i.created_by_id = pu.user_id
-      AND st.name = ''Work Order''
-      AND i.organisation_id = :org_id
-      AND i.is_voided = false
-)
-AND NOT EXISTS (
-    SELECT 1 FROM individual i
-    JOIN subject_type st ON st.id = i.subject_type_id
-    WHERE i.created_by_id = pu.user_id
-      AND st.name = ''Work Order''
-      AND i.organisation_id = :org_id
-      AND i.is_voided = false
-    AND NOT EXISTS (
-        SELECT 1 FROM encounter_type et
-        JOIN encounter e ON e.encounter_type_id = et.id
-        WHERE e.individual_id = i.id
-          AND et.name = ''Work order endline''
-          AND et.organisation_id = :org_id
-          AND et.is_voided = false
-          AND e.organisation_id = :org_id
-          AND e.is_voided = false
-    )
-)
-AND NOT EXISTS (
-    SELECT 1 FROM message_receiver mr
-    JOIN flow_request_queue frq ON frq.message_receiver_id = mr.id
-    WHERE mr.receiver_id = pu.user_id
-      AND mr.receiver_type = ''User''
-      AND frq.flow_id = :flow_id
-      AND frq.is_voided = false AND frq.delivery_status = ''Sent''
-);',
+JOIN all_endlined_users aeu ON aeu.user_id = pu.user_id
+LEFT JOIN already_sent s ON s.user_id = pu.user_id
+WHERE s.user_id IS NULL;',
 :org_id, false, 0, 1, 1, now(), now());

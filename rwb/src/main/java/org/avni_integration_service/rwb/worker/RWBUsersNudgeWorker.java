@@ -8,6 +8,7 @@ import org.avni_integration_service.rwb.service.RwbUserNudgeErrorService;
 import org.avni_integration_service.rwb.service.RwbUserNudgeService;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Component
@@ -24,11 +25,20 @@ public class RWBUsersNudgeWorker {
     }
 
     public void processUsers() {
+        List<String> failedQueries = new ArrayList<>();
         rwbContextProvider.get().getQueryToFlowIdMap().forEach((queryName, flowId) -> {
             logger.info(String.format("Processing flow %s for query '%s'", flowId, queryName));
-            List<NudgeUserRequestDTO> users = rwbUserNudgeService.getUsersForQuery(queryName, flowId);
-            users.forEach(dto -> processUser(dto, flowId));
+            // A query that times out must not stop the flows after it in the same run
+            try {
+                List<NudgeUserRequestDTO> users = rwbUserNudgeService.getUsersForQuery(queryName, flowId);
+                users.forEach(dto -> processUser(dto, flowId));
+            } catch (Exception exception) {
+                logger.error(String.format("Query '%s' for flow %s failed", queryName, flowId), exception);
+                failedQueries.add(queryName);
+            }
         });
+        if (!failedQueries.isEmpty())
+            throw new RuntimeException(String.format("Queries failed: %s", String.join(", ", failedQueries)));
     }
 
     private void processUser(NudgeUserRequestDTO nudgeUserRequestDTO, String flowId) {
