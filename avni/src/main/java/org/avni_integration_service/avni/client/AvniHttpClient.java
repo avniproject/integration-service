@@ -58,13 +58,26 @@ public class AvniHttpClient {
         try {
             logger.debug("%s %s".formatted(method.name(), uri.toString()));
             return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
-        } catch (HttpServerErrorException.InternalServerError | HttpClientErrorException.Unauthorized e) {
-            if (e.getMessage().contains("TokenExpiredException")) {
-                getAvniSession().clearAuthInformation();
-                return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
-            }
+        } catch (HttpClientErrorException.Unauthorized e) {
+            // Avni answers an expired login with a 401 that does not name the cause, so any 401 signs in again
+            logger.warn(String.format("Avni refused the login for %s %s, signing in again", method.name(), uri));
+            return exchangeAfterSigningInAgain(returnType, uri, method, json);
+        } catch (HttpServerErrorException.InternalServerError e) {
+            if (e.getMessage().contains("TokenExpiredException"))
+                return exchangeAfterSigningInAgain(returnType, uri, method, json);
             logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
             throw e;
+        } catch (Exception e) {
+            logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
+            throw e;
+        }
+    }
+
+    // Tried once more only: a 401 to a fresh login is not a stale token, so it is thrown as it is
+    private <T> ResponseEntity<T> exchangeAfterSigningInAgain(Class<T> returnType, URI uri, HttpMethod method, String json) {
+        getAvniSession().clearAuthInformation();
+        try {
+            return restTemplate.exchange(uri, method, getRequestEntity(json), returnType);
         } catch (Exception e) {
             logger.error(String.format("URI: %s, Errored Request body: %s", uri, json));
             throw e;
@@ -91,6 +104,13 @@ public class AvniHttpClient {
         UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(getAvniSession().apiUrl(url));
         String json = ObjectJsonMapper.writeValueAsString(requestBody);
         return getResponseEntity(returnType, builder.build().toUri(), HttpMethod.PUT, json);
+    }
+
+    public <T, U> ResponseEntity<U> patch(String url, T requestBody, Class<U> returnType) {
+        logger.info(String.format("PATCH: %s", url));
+        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(getAvniSession().apiUrl(url));
+        String json = ObjectJsonMapper.writeValueAsString(requestBody);
+        return getResponseEntity(returnType, builder.build().toUri(), HttpMethod.PATCH, json);
     }
 
     public ResponseEntity<String> putMedia(String url,String foldername,String filename,MediaType contentType){
@@ -128,6 +148,19 @@ public class AvniHttpClient {
         }
         headers.add("content-type", "application/json");
         return headers;
+    }
+
+    // The session's ID token for the service's own use against another system that accepts Avni's Cognito tokens.
+    // Signs in when the session holds none. Null when the session does not sign in to Avni (avni_auth_enabled false).
+    public String getIdToken() {
+        if (!getAvniSession().getAuthWithAvni()) return null;
+        return fetchAuthToken();
+    }
+
+    // Signs in again and returns the new token, for a caller whose request was refused with an expired one.
+    public String renewIdToken() {
+        getAvniSession().clearAuthInformation();
+        return getIdToken();
     }
 
     String fetchAuthToken() {
