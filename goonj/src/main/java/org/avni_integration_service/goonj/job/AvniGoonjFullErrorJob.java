@@ -42,8 +42,9 @@ public class AvniGoonjFullErrorJob {
              * All our Error Records for Goonj, i.e. Demand, Dispatch, Distro, DispatchReceipt and Activity
              * are stored using integrating_entity_type column, hence only SyncDirection.GoonjToAvni matters
              * and not the other-way(SyncDirection.AvniToGoonj) around.
+             * Records switched off by hand (processing_disabled) are skipped, otherwise they fail again on every run.
              */
-            avniGoonjErrorRecordsWorker.process(SyncDirection.GoonjToAvni, true);
+            avniGoonjErrorRecordsWorker.process(SyncDirection.GoonjToAvni, false);
         } catch (Exception e) {
             logger.error("Failed AvniGoonjFullErrorJob", e);
             bugsnag.notify(e);
