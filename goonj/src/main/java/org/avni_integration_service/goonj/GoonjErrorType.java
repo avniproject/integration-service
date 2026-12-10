@@ -12,7 +12,7 @@ public enum GoonjErrorType {
     FieldCustomValidationException, AnswerMappingIsNull,
     TargetCommunityIsNullError, ClassCastException,
     InvalidAddressError, AnswerMappingNotFoundForCodedConcept,
-    BadGateway, TooManyRows;
+    BadGateway, TooManyRows, DispatchAddressAttributesMismatch;
 
     public static GoonjErrorType safeGetValueOf(String stringValue, GoonjErrorType fallback) {
         for (GoonjErrorType ge : GoonjErrorType.values()) {

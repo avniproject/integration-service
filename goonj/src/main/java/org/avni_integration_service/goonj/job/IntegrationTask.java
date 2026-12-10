@@ -8,7 +8,7 @@ import java.util.StringTokenizer;
 public enum IntegrationTask {
     None, AvniDispatchReceipt, AvniActivity, AvniDistribution,
     AvniEncounters,
-    GoonjDemand, GoonjDispatch, GoonjInventory,
+    GoonjDemand, GoonjDispatch, GoonjInventory, GoonjDispatchAddress,
     AvniErrorRecords, GoonjErrorRecords;
 
     public static List<IntegrationTask> getTasks(String taskNames) {
@@ -28,7 +28,7 @@ public enum IntegrationTask {
     }
 
     public static boolean isSalesforceSourceTask(IntegrationTask task) {
-        return Arrays.asList( GoonjDemand, GoonjDispatch, GoonjInventory).contains(task);
+        return Arrays.asList( GoonjDemand, GoonjDispatch, GoonjInventory, GoonjDispatchAddress).contains(task);
     }
 
     public static boolean isInvalidTask(IntegrationTask task) {

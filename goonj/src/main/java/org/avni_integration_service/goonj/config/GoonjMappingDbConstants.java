@@ -10,4 +10,5 @@ public class GoonjMappingDbConstants {
     public static final String MappingType_Obs = "Observations";
     public static final String IntSystemName = "Goonj";
     public static final String MappingGroup_Inventory = "Inventory Item";
+    public static final String MappingGroup_DispatchAddress = "Dispatch Address";
 }

@@ -1107,7 +1107,8 @@ VALUES ('DispatchAddress',                     -- = enum NAME (see 9.3)
         '1900-01-01',                          -- from the beginning: initial load pulls everything
         (SELECT id FROM integration_system WHERE name = 'Goonj'), uuid_generate_v4());
 
-INSERT INTO error_type ... 'DispatchAddressAttributesMismatch', follow_up_step '2' (Internal, retryable)
+-- No error_type row: GoonjEventWorker.handleError lets ErrorClassifier pick the type from the
+-- error message, so the GoonjErrorType value passed in is never stored (built: V2_4_11__GoonjDispatchAddressPull.sql)
 
 -- mapping_metadata, mapping group 'Dispatch Address', one row per SF field that becomes an
 -- observation (Account, address line, pincode, ...). Missing rows = silently dropped fields.

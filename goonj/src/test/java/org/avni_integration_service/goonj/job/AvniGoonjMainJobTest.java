@@ -10,6 +10,7 @@ import org.avni_integration_service.goonj.worker.avni.ActivityWorker;
 import org.avni_integration_service.goonj.worker.avni.DispatchReceiptWorker;
 import org.avni_integration_service.goonj.worker.avni.DistributionWorker;
 import org.avni_integration_service.goonj.worker.goonj.DemandWorker;
+import org.avni_integration_service.goonj.worker.goonj.DispatchAddressWorker;
 import org.avni_integration_service.goonj.worker.goonj.DispatchWorker;
 import org.avni_integration_service.goonj.worker.goonj.InventoryWorker;
 import org.avni_integration_service.integration_data.context.ContextIntegrationSystem;
@@ -41,6 +42,7 @@ public class AvniGoonjMainJobTest {
     @Mock private DistributionWorker distributionWorker;
     @Mock private ActivityWorker activityWorker;
     @Mock private InventoryWorker inventoryWorker;
+    @Mock private DispatchAddressWorker dispatchAddressWorker;
     @Mock private AvniGoonjErrorRecordsWorker errorRecordsWorker;
     @Mock private Bugsnag bugsnag;
     @Mock private AvniHttpClient avniHttpClient;

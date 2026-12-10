@@ -14,6 +14,7 @@ import org.avni_integration_service.goonj.worker.avni.DistributionWorker;
 import org.avni_integration_service.goonj.worker.goonj.BaseGoonjWorker;
 import org.avni_integration_service.goonj.worker.goonj.DemandWorker;
 import org.avni_integration_service.goonj.worker.goonj.DispatchWorker;
+import org.avni_integration_service.goonj.worker.goonj.DispatchAddressWorker;
 import org.avni_integration_service.goonj.worker.goonj.InventoryWorker;
 import org.avni_integration_service.integration_data.domain.error.ErrorTypeFollowUpStep;
 import org.avni_integration_service.util.HealthCheckService;
@@ -48,6 +49,9 @@ public class AvniGoonjMainJob {
     private InventoryWorker inventoryWorker;
 
     @Autowired
+    private DispatchAddressWorker dispatchAddressWorker;
+
+    @Autowired
     private AvniGoonjErrorRecordsWorker errorRecordsWorker;
 
     @Autowired
@@ -73,7 +77,9 @@ public class AvniGoonjMainJob {
 
             List<IntegrationTask> tasks = IntegrationTask.getTasks(goonjConfig.getTasks());
             // Each task catches its own errors so the others still run; report the run as failed if any of them failed
-            boolean allTasksSucceeded = processDemandAndDispatch(tasks);
+            // Dispatch Addresses first, so a Demand can refer to an address pulled in the same run
+            boolean allTasksSucceeded = processDispatchAddress(tasks);
+            allTasksSucceeded &= processDemandAndDispatch(tasks);
             allTasksSucceeded &= processActivity(tasks);
             allTasksSucceeded &= processDispatchReceiptAndDistribution(tasks);
             allTasksSucceeded &= processInventory(tasks);
@@ -182,6 +188,20 @@ public class AvniGoonjMainJob {
             return true;
         } catch (Throwable e) {
             logger.error("Failed processInventory", e);
+            bugsnag.notify(e);
+            return false;
+        }
+    }
+
+    private boolean processDispatchAddress(List<IntegrationTask> tasks) {
+        try {
+            if (hasTask(tasks, IntegrationTask.GoonjDispatchAddress)) {
+                logger.info("Processing GoonjDispatchAddress");
+                dispatchAddressWorker.performAllProcesses();
+            }
+            return true;
+        } catch (Throwable e) {
+            logger.error("Failed processDispatchAddress", e);
             bugsnag.notify(e);
             return false;
         }
