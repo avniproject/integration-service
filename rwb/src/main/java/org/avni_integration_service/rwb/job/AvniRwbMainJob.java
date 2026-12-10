@@ -14,7 +14,8 @@ import static java.lang.String.format;
 
 @Component
 public class AvniRwbMainJob {
-    private static final String HEALTHCHECK_SLUG = "rwb";
+    // One check per organisation: with a shared slug, one org failing and another succeeding made the check flap
+    private static final String HEALTHCHECK_SLUG_PREFIX = "rwb-";
     private static final String EMPTY_STRING = "";
     private static final Logger logger = Logger.getLogger(AvniRwbMainJob.class);
 
@@ -44,15 +45,19 @@ public class AvniRwbMainJob {
             rwbContextProvider.set(rwbConfig);
             avniHttpClient.setAvniSession(rwbAvniSessionFactory.createSession());
             rwbUsersNudgeWorker.processUsers();
-            healthCheckService.success(HEALTHCHECK_SLUG);
+            healthCheckService.success(healthCheckSlug(rwbIntegrationSystemName));
             logger.info(format("Rwb Main Job Ended: %s", rwbIntegrationSystemName));
         } catch (Exception e) {
-            healthCheckService.failure(HEALTHCHECK_SLUG);
+            healthCheckService.failure(healthCheckSlug(rwbIntegrationSystemName));
             logger.error(format("Rwb Main Job Errored: %s", rwbIntegrationSystemName), e);
             bugsnag.notify(e);
         } finally {
             AvniHttpClient.removeAvniSession();
             RwbContextProvider.clear();
         }
+    }
+
+    static String healthCheckSlug(String integrationSystemName) {
+        return HEALTHCHECK_SLUG_PREFIX + integrationSystemName.toLowerCase();
     }
 }
