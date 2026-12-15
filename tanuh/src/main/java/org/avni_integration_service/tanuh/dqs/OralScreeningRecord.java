@@ -29,6 +29,7 @@ public final class OralScreeningRecord {
         Answers.put(payload, "able_to_open_mouth", visit.yesNo(Concept.ABLE_TO_OPEN_MOUTH));
         Answers.put(payload, "flw_sees_lesion", visit.yesNo(Concept.SEE_ANY_LESIONS));
         Answers.put(payload, "flw_overrides_ai", visit.yesNo(Concept.WORKER_OVERRIDES_AI));
+        Answers.put(payload, "flw_refers_anyway", visit.yesNo(Concept.WORKER_STILL_REFERS));
         Answers.put(payload, "precapture_ack", visit.yesNo(Concept.PRECAPTURE_ACK));
         Answers.put(payload, "smokeless_tobacco", visit.lower(Concept.SMOKELESS_TOBACCO));
         Answers.put(payload, "bidi_cigarette", visit.lower(Concept.BIDI_CIGARETTE));

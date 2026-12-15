@@ -32,6 +32,7 @@ public class OralScreeningRecordTest {
         s.addObservation("Able to Open Mouth?", "Yes");
         s.addObservation("Do you see any lesions?", "Yes");
         s.addObservation("App found No Suspicious Lesion. But you noticed suspicious lesions. Would you like to refer the patient to a dentist?", "Yes");
+        s.addObservation("No referral required as app found no suspicious lesions. Do you still want to refer?", "No");
         // The server answers a Location with the facility's levels in order, the facility itself first.
         Map<String, Object> place = new LinkedHashMap<>();
         place.put("Taluka Hospital", "Hosakote Taluka Hospital");
@@ -104,6 +105,7 @@ public class OralScreeningRecordTest {
         assertEquals(true, record.get("able_to_open_mouth"));
         assertEquals(true, record.get("flw_sees_lesion"));
         assertEquals(true, record.get("flw_overrides_ai"));
+        assertEquals(false, record.get("flw_refers_anyway"));
         assertEquals("Hosakote Taluka Hospital", record.get("place_of_referral_id"));
         assertFalse(record.containsKey("screening_not_required"), "the under-30 question was not asked");
     }

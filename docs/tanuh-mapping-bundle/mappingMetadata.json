@@ -150,6 +150,16 @@
     "voided": false
   },
   {
+    "uuid": "a60340ff-2024-4941-8c84-018d79a1b90e",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "worker_still_refers",
+    "avniValue": "No referral required as app found no suspicious lesions. Do you still want to refer?",
+    "about": null,
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
     "uuid": "a6a85dc0-617f-473f-b5e6-8e9ddfeecf28",
     "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
     "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
