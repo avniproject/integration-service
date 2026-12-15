@@ -205,6 +205,43 @@ public class ProcessNewTest {
         verifyNoInteractions(model);
     }
 
+    // This class runs without a qc_blocks_model row, so a QC Fail does not keep a screening from the model. The job's
+    // writes leave it the last editor, so later runs leave the screening alone and it goes to the model once.
+    @Test
+    public void aFailedQcScreeningIsSentOnceOverThreeRuns() throws Exception {
+        encounters.add("s1", photos("s1"));
+        answer = ProcessScreeningTest.failedRule();
+
+        worker.processNew();
+        worker.processNew();
+        worker.processNew();
+
+        assertEquals(1, sent.get("s1"));
+        verify(model, times(1)).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+        assertEquals(2, encounters.patchBodies.size());
+        assertEquals("QC Fail", encounters.patchBodies.get(0).get("QC status"));
+        assertFalse(encounters.patchBodies.get(0).containsKey("OCSHR Call Made"));
+        assertEquals(ProcessScreeningTest.callMade("Yes"), encounters.patchBodies.get(1));
+    }
+
+    // A photo the phone has not uploaded keeps the screening from the model however many runs pass, and is never a No.
+    @Test
+    public void aPhotoNotUploadedIsNeverSentOverThreeRuns() {
+        Map<String, Object> row = new HashMap<>();
+        row.put("Oral Image", "0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg");
+        row.put("Suspicious Lesion?", "No");
+        encounters.add("s1", Map.of("Take photos of all lesions and 1 photo without lesion", List.of(row)));
+
+        worker.processNew();
+        worker.processNew();
+        worker.processNew();
+
+        verifyNoInteractions(model);
+        assertNull(encounters.screenings.get("s1").getObservation("OCSHR Call Made"));
+        assertTrue(sent.isEmpty());
+        assertEquals("QC Fail", encounters.screenings.get("s1").getObservation("QC status"));
+    }
+
     // Review finding: a full page that could not move past "from" jumped to its last row's time, and the server's
     // exclusive lower bound then hid every other row in that millisecond.
     @Test

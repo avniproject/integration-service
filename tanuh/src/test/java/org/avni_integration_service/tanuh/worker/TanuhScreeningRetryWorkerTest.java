@@ -76,16 +76,8 @@ public class TanuhScreeningRetryWorkerTest {
     public void setUp() throws Exception {
         // The patient's registration goes ahead of every screening; the service stores it and the tests leave it be.
         lenient().when(dqs.submit(eq(DqsClient.REGISTRATION), anyMap())).thenReturn(ProcessScreeningTest.passed());
-        IntegrationSystemConfig user = new IntegrationSystemConfig();
-        user.setKey("avni_user");
-        user.setValue(JOB_USER);
-        IntegrationSystemConfig highRiskUser = new IntegrationSystemConfig();
-        highRiskUser.setKey("high_risk_avni_user");
-        highRiskUser.setValue(ProcessScreeningTest.HIGH_RISK_USER);
-        IntegrationSystem system = new IntegrationSystem();
-        system.setId(15);
-        ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
-        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(List.of(user, highRiskUser)), system));
+        // This class pins the blocking mode, where a QC Fail keeps a screening from the model; notBlocking() lifts it.
+        context.set(config(true));
         context.setConcepts(TanuhConceptsFixture.defaults());
         encounters = new FakeAvniEncounterRepository(JOB_USER, Date.from(Instant.parse("2026-10-07T00:00:00Z")));
         OralScreeningWorker worker = new OralScreeningWorker(encounters, subjects, dqs, downloader, model, errors, alerts, new FakeSentScreenings(), errorRecords,
@@ -100,6 +92,25 @@ public class TanuhScreeningRetryWorkerTest {
     @AfterEach
     public void tearDown() {
         TanuhContextProvider.clear();
+    }
+
+    private static TanuhConfig config(boolean qcBlocksModel) {
+        IntegrationSystemConfig user = new IntegrationSystemConfig();
+        user.setKey("avni_user");
+        user.setValue(JOB_USER);
+        IntegrationSystemConfig highRiskUser = new IntegrationSystemConfig();
+        highRiskUser.setKey("high_risk_avni_user");
+        highRiskUser.setValue(ProcessScreeningTest.HIGH_RISK_USER);
+        IntegrationSystem system = new IntegrationSystem();
+        system.setId(15);
+        ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
+        List<IntegrationSystemConfig> rows = qcBlocksModel ? List.of(user, highRiskUser, ProcessScreeningTest.qcBlocksModel()) : List.of(user, highRiskUser);
+        return new TanuhConfig(new IntegrationSystemConfigCollection(rows), system);
+    }
+
+    // The organisation's settings without the qc_blocks_model row, so a QC Fail no longer keeps a screening from the model.
+    private void notBlocking() {
+        context.set(config(false));
     }
 
     private static Subject patient(boolean voided) {
@@ -191,6 +202,44 @@ public class TanuhScreeningRetryWorkerTest {
     // to hand over, and it stops waiting without OCSHR Call Made being written.
     @Test
     public void aScreeningTheJobMarkedQcFailForAPhotoNotUploadedStopsWaitingWithoutANo() {
+        Map<String, Object> bare = new HashMap<>();
+        bare.put("Oral Image", "0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg");
+        bare.put("Suspicious Lesion?", "No");
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(bare), "QC status", "QC Fail"));
+        encounters.touch(s, JOB_USER);
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.SCREENING_PROCESSING_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords).delete(record);
+        assertTrue(encounters.patchBodies.isEmpty());
+        verifyNoInteractions(dqs, model, alerts);
+    }
+
+    // While a QC Fail does not keep a screening from the model, one the job marked QC Fail whose hand-over failed is
+    // handed over by the retry, without a second check.
+    @Test
+    public void aFailedQcScreeningWhoseHandOverFailedIsHandedOverByTheRetry() throws Exception {
+        notBlocking();
+        GeneralEncounter s = screening("s1", "No");
+        s.addObservation("QC status", "QC Fail");
+        encounters.touch(s, JOB_USER);
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(model).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+        assertEquals(List.of(ProcessScreeningTest.callMade("Yes")), encounters.patchBodies);
+        verify(errorRecords).delete(record);
+        verifyNoInteractions(dqs);
+    }
+
+    // The job's QC Fail for a photo not yet uploaded is not a decision on the hand-over, whatever the setting.
+    @Test
+    public void aQcFailForAPhotoNotUploadedStopsWaitingWithoutANoWhenNotBlocking() {
+        notBlocking();
         Map<String, Object> bare = new HashMap<>();
         bare.put("Oral Image", "0f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a090.jpg");
         bare.put("Suspicious Lesion?", "No");

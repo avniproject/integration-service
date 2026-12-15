@@ -39,11 +39,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
-// Each new or edited Oral Screening goes to the data quality service, and the QC verdict is written back to it. A
-// screening that passed QC is then handed to Tanuh's high-risk model service, which works on its own time and writes its
-// result to Avni itself. The job writes whether the call was made, in OCSHR Call Made. With the data quality check
-// switched off (dqs_enabled false), every screening with a photo the model can read is handed over, and OCSHR Call Made
-// is all the job writes.
+// Each new or edited Oral Screening goes to the data quality service, and the QC verdict is written back to it. The
+// screening is then handed to Tanuh's high-risk model service, which works on its own time and writes its result to Avni
+// itself. A QC Fail does not hold it back, as Tanuh made the check information only (Fathima for Tanuh, 15 Dec 2026,
+// PE-375), unless qc_blocks_model says true, when only a screening that passed QC goes. A photo problem holds it back
+// whatever the setting: no photo the model can read, a photo not yet uploaded, or one Avni will not sign. The job writes
+// whether the call was made, in OCSHR Call Made. With the data quality check switched off (dqs_enabled false), every
+// screening with a photo the model can read is handed over, and OCSHR Call Made is all the job writes.
 @Component
 public class OralScreeningWorker {
     public static final String CURSOR_ENTITY_TYPE = "TanuhOralScreening";
@@ -113,9 +115,10 @@ public class OralScreeningWorker {
             TanuhConcepts concepts = tanuhContextProvider.getConcepts();
             if (!concepts.name(Concept.ORAL_SCREENING).equals(s.getEncounterType()) || !s.isCompleted() || Boolean.TRUE.equals(s.getVoided()))
                 return skipped(uuid, "not a completed, live Oral Screening");
-            // A version the job or Tanuh's service wrote has been checked, so it is left alone, unless it is marked QC
-            // Pass with OCSHR Call Made still empty. Then its hand-over was cut short: the job stopped before writing Call
-            // Made, or Tanuh's result landed after a send that timed out. It is handed over without a second check.
+            // A version the job or Tanuh's service wrote has been checked, so it is left alone, unless it still waits to
+            // be handed over with OCSHR Call Made empty (awaitsHandOver). Then its hand-over was cut short: the job stopped
+            // before writing Call Made, or Tanuh's result landed after a send that timed out. It is handed over without a
+            // second check.
             handOverCutShort = lastChangedByJobOrModel(s, config);
             if (handOverCutShort && !awaitsHandOver(s, concepts))
                 return skipped(uuid, "last changed by the job or the high-risk model service");
@@ -130,7 +133,7 @@ public class OralScreeningWorker {
         return handOverCutShort ? handOver(s, null) : check(s);
     }
 
-    // The data quality check and the QC verdict, then the hand-over of a screening that passed and can be sent. With the
+    // The data quality check and the QC verdict, then the hand-over of a screening that may go and can be sent. With the
     // check off (dqs_enabled false, Adam, 17 Nov 2026), the data quality service is not asked, no verdict is written,
     // and every screening with a photo Tanuh's model can read is handed over; the job writes only OCSHR Call Made.
     private ScreeningOutcome check(GeneralEncounter s) {
@@ -159,7 +162,8 @@ public class OralScreeningWorker {
                 // them just before each post.
                 dqsClient.submit(DqsClient.REGISTRATION, RegistrationRecord.from(s, patient, concepts));
                 // A photo Avni will not sign (a 403) is outside the organisation's media storage. The service is not
-                // asked, and the screening fails QC and is marked not sent in one write (Adam, 17 Nov 2026).
+                // asked, and the screening fails QC and is marked not sent in one write (Adam, 17 Nov 2026), whatever
+                // qc_blocks_model says: photoOutsideStorage holds it back where a QC Fail alone would not.
                 try {
                     DqsResult quality = dqsClient.submit(DqsClient.ORAL_SCREENING, () -> OralScreeningRecord.from(s, patient, concepts, tanuhPhotoDownloader::sign));
                     DqsResult.QcVerdict qc = quality.verdict(config.getQcFailRules());
@@ -178,8 +182,9 @@ public class OralScreeningWorker {
             // A screening goes to Tanuh's model once at most, and a Yes or No is final, even after an edit (Adam, 17 Nov
             // 2026). The job's own record decides, as a phone's edit can clear OCSHR Call Made on the screening: an
             // answer it holds is written back, and a send whose answer was lost is repeated as it was, whatever the edit.
-            // A screening never decided that will not be sent is marked No in the same write: it failed QC, or has no
-            // photo Tanuh's model can read. Each answer is kept before it is written, so the screening can be put right.
+            // A screening never decided that will not be sent is marked No in the same write: it failed QC while
+            // qc_blocks_model says true, has a photo Avni will not sign, or has no photo Tanuh's model can read. Each
+            // answer is kept before it is written, so the screening can be put right.
             Optional<SentScreenings.SentScreening> recordedSend = sentScreenings.find(uuid);
             Optional<Concept> recordedAnswer = recordedSend.flatMap(SentScreenings.SentScreening::callMade);
             Object callMadeOnScreen = s.getObservation(concepts.name(Concept.OCSHR_CALL_MADE));
@@ -188,7 +193,10 @@ public class OralScreeningWorker {
             // failing that they settled with Tanuh (runbook, section 8); otherwise it is repeated as it was.
             Optional<Concept> answerOnScreen = answerOn(callMadeOnScreen, concepts);
             boolean answerLost = recordedSend.isPresent() && recordedAnswer.isEmpty() && answerOnScreen.isEmpty();
-            send = answerLost || (passed && neverDecided && imageUris(s, concepts).isPresent());
+            // A QC Fail does not hold a screening back unless qc_blocks_model says true (Fathima for Tanuh, 15 Dec 2026,
+            // PE-375); a photo Avni will not sign always does.
+            boolean mayGo = passed || (!config.qcFailBlocksTheModel() && !photoOutsideStorage);
+            send = answerLost || (mayGo && neverDecided && imageUris(s, concepts).isPresent());
             boolean markedNotSent = neverDecided && !send;
             Map<String, Object> values = checkOn ? QcVerdicts.values(passed, concepts, clock) : new HashMap<>();
             if (markedNotSent) {
@@ -216,9 +224,10 @@ public class OralScreeningWorker {
                 else
                     logger.info(String.format("Screening %s: %s %s written", uuid, concepts.name(Concept.OCSHR_CALL_MADE), values.get(concepts.name(Concept.OCSHR_CALL_MADE))));
             }
-            if (passed && markedNotSent)
+            // One held back by its verdict has the rules that failed it logged above.
+            if (mayGo && markedNotSent)
                 logger.warn(String.format("Screening %s %s but has no photo, or a photo outside S3: marked not sent to the high-risk model", uuid,
-                        checkOn ? "passed QC" : "is not checked for quality"));
+                        !checkOn ? "is not checked for quality" : passed ? "passed QC" : "failed QC, which does not hold it back as qc_blocks_model is not true,"));
         } catch (DqsException e) {
             return failed(uuid, TanuhErrorService.DATA_QUALITY_CALL_FAILED, e);
         } catch (Exception e) {
@@ -234,7 +243,7 @@ public class OralScreeningWorker {
     // A photo whose answer is not an uploaded file's address, such as the bare "<uuid>.jpg" a phone leaves when its upload
     // did not finish. Nothing is sent to the data quality service, the patient's registration included, and nothing to
     // Tanuh's model. With the check on the screening is marked QC Fail, so it stops waiting; OCSHR Call Made is left empty
-    // and the job's record of sends untouched, so the edit that brings the photo's address is checked and, if it passes,
+    // and the job's record of sends untouched, so the edit that brings the photo's address is checked and, if it may go,
     // handed over like any new screening. A person is told which photo, never its address.
     private ScreeningOutcome photoNotUploaded(String uuid, int photo, boolean checkOn, Date listedAt, TanuhConcepts concepts) {
         if (checkOn) {
@@ -249,13 +258,13 @@ public class OralScreeningWorker {
     }
 
     // The retry of a screening whose verdict was written but whose hand-over failed. The screening is read again for
-    // the retry, so one already marked sent or not sent, or no longer marked QC Pass with no send of its own to settle,
-    // is not handed over.
+    // the retry, so one already marked sent or not sent, or no longer waiting to be handed over (awaitsHandOver) with no
+    // send of its own to settle, is not handed over.
     public ScreeningOutcome handOverAgain(GeneralEncounter s) {
         TanuhConcepts concepts = tanuhContextProvider.getConcepts();
         if (!awaitsHandOver(s, concepts)) {
-            logger.info(String.format("Screening %s has %s set, or is not marked %s and was never sent: not handed over", s.getUuid(),
-                    concepts.name(Concept.OCSHR_CALL_MADE), concepts.name(Concept.QC_PASS)));
+            logger.info(String.format("Screening %s has %s set, or was never sent and is held back by its %s or a photo not yet uploaded: not handed over", s.getUuid(),
+                    concepts.name(Concept.OCSHR_CALL_MADE), concepts.name(Concept.QC_STATUS)));
             return ScreeningOutcome.SKIPPED;
         }
         return handOver(s, null);
@@ -396,10 +405,15 @@ public class OralScreeningWorker {
 
     // OCSHR Call Made is empty on the screening, and it is marked QC Pass or the job's record holds a send or an answer
     // for it: a send whose answer was lost is settled, and an answer an edit cleared is written back, whatever the verdict.
+    // While qc_blocks_model is not true, a QC Fail waits too (Fathima for Tanuh, 15 Dec 2026, PE-375), but only with
+    // every photo uploaded: the QC Fail the job writes for a photo not yet uploaded must keep waiting for the edit that
+    // brings it, as handing it over now would find no S3 address and write a No that is final.
     private boolean awaitsHandOver(GeneralEncounter s, TanuhConcepts concepts) {
         if (s.getObservation(concepts.name(Concept.OCSHR_CALL_MADE)) != null) return false;
-        return concepts.name(Concept.QC_PASS).equals(s.getObservation(concepts.name(Concept.QC_STATUS)))
-                || sentScreenings.find(s.getUuid()).isPresent();
+        Object qcStatus = s.getObservation(concepts.name(Concept.QC_STATUS));
+        if (concepts.name(Concept.QC_PASS).equals(qcStatus) || sentScreenings.find(s.getUuid()).isPresent()) return true;
+        return concepts.name(Concept.QC_FAIL).equals(qcStatus) && !tanuhContextProvider.get().qcFailBlocksTheModel()
+                && PhotoAddresses.firstNotUploaded(OralScreeningInputs.from(s, concepts).getPhotoUrls()).isEmpty();
     }
 
     // The photos as Tanuh's model reads them: S3 locations, in order and each once. Empty when there is none, or when

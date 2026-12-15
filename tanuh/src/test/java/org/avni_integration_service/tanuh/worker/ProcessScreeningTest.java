@@ -91,7 +91,8 @@ public class ProcessScreeningTest {
         IntegrationSystem system = new IntegrationSystem();
         system.setId(15);
         ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
-        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(List.of(user, highRiskUser)), system));
+        // This class pins the blocking mode, where a QC Fail keeps a screening from the model; ProcessScreeningQcNotBlockingTest covers the other.
+        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(List.of(user, highRiskUser, qcBlocksModel())), system));
         context.setConcepts(TanuhConceptsFixture.defaults());
         encounters = new FakeAvniEncounterRepository(JOB_USER, Date.from(Instant.parse("2026-10-07T00:00:00Z")));
         worker = new OralScreeningWorker(encounters, subjects, dqs, downloader, model, errors, alerts, sent, errorRecords, statuses, context, CLOCK, 10);
@@ -112,6 +113,14 @@ public class ProcessScreeningTest {
         Subject subject = new Subject();
         subject.setVoided(voided);
         return subject;
+    }
+
+    // The qc_blocks_model row saying true.
+    static IntegrationSystemConfig qcBlocksModel() {
+        IntegrationSystemConfig blocks = new IntegrationSystemConfig();
+        blocks.setKey("qc_blocks_model");
+        blocks.setValue("true");
+        return blocks;
     }
 
     static Map<String, Object> row(String image, String suspicious) {
@@ -261,7 +270,7 @@ public class ProcessScreeningTest {
         IntegrationSystem system = new IntegrationSystem();
         system.setId(15);
         ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
-        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(List.of(user, failRules)), system));
+        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(List.of(user, failRules, qcBlocksModel())), system));
         GeneralEncounter s = screeningWithPhotos("s1", "No");
         dqsSays(failedRuleNotFailingQc());
 
