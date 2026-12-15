@@ -7,6 +7,7 @@ import org.avni_integration_service.goonj.config.GoonjAvniSessionFactory;
 import org.avni_integration_service.goonj.config.GoonjConfig;
 import org.avni_integration_service.goonj.config.GoonjContextProvider;
 import org.avni_integration_service.goonj.worker.avni.ActivityWorker;
+import org.avni_integration_service.goonj.worker.avni.AvniDemandWorker;
 import org.avni_integration_service.goonj.worker.avni.DispatchReceiptWorker;
 import org.avni_integration_service.goonj.worker.avni.DistributionWorker;
 import org.avni_integration_service.goonj.worker.goonj.DemandWorker;
@@ -45,6 +46,9 @@ public class AvniGoonjAdhocJob {
     private DispatchAddressWorker dispatchAddressWorker;
 
     @Autowired
+    private AvniDemandWorker avniDemandWorker;
+
+    @Autowired
     private Bugsnag bugsnag;
 
     @Autowired
@@ -71,6 +75,7 @@ public class AvniGoonjAdhocJob {
                 case AvniActivity -> processActivity(tasks, filters);
                 case AvniDistribution -> processDistribution(tasks, filters);
                 case AvniDispatchReceipt -> processDispatchReceipt(tasks, filters);
+                case AvniDemand -> processAvniDemand(tasks, filters);
                 case default -> {
                     return;
                 }
@@ -140,6 +145,18 @@ public class AvniGoonjAdhocJob {
             }
         } catch (Throwable e) {
             logger.error("Failed adhoc processDispatchReceipt", e);
+            bugsnag.notify(e);
+        }
+    }
+
+    private void processAvniDemand(List<IntegrationTask> tasks, Map<String, Object> filters) {
+        try {
+            if (hasTask(tasks, IntegrationTask.AvniDemand)) {
+                logger.info("Processing Adhoc AvniDemand");
+                avniDemandWorker.performAllProcesses(filters);
+            }
+        } catch (Throwable e) {
+            logger.error("Failed adhoc processAvniDemand", e);
             bugsnag.notify(e);
         }
     }

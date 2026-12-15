@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.StringTokenizer;
 
 public enum IntegrationTask {
-    None, AvniDispatchReceipt, AvniActivity, AvniDistribution,
+    None, AvniDispatchReceipt, AvniActivity, AvniDistribution, AvniDemand,
     AvniEncounters,
     GoonjDemand, GoonjDispatch, GoonjInventory, GoonjDispatchAddress,
     AvniErrorRecords, GoonjErrorRecords;
@@ -24,7 +24,7 @@ public enum IntegrationTask {
     }
 
     public static boolean isAvniSourceTask(IntegrationTask task) {
-        return Arrays.asList( AvniDispatchReceipt, AvniActivity, AvniDistribution).contains(task);
+        return Arrays.asList( AvniDispatchReceipt, AvniActivity, AvniDistribution, AvniDemand).contains(task);
     }
 
     public static boolean isSalesforceSourceTask(IntegrationTask task) {

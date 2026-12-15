@@ -35,6 +35,7 @@ public abstract class SubjectWorker implements ErrorRecordWorker {
     private final GoonjErrorType goonjErrorType;
     private final GoonjEntityType entityType;
     private final String subjectType;
+    private final String avniSubjectType;
     private final Logger logger;
     private final ErrorClassifier errorClassifier;
     private final GoonjContextProvider goonjContextProvider;
@@ -46,6 +47,21 @@ public abstract class SubjectWorker implements ErrorRecordWorker {
                          GoonjErrorType goonjErrorType, GoonjEntityType entityType, Logger logger,
                          ErrorClassifier errorClassifier,
                          GoonjContextProvider goonjContextProvider) {
+        this(avniSubjectRepository, avniIgnoredConceptsRepository, avniGoonjErrorService, integrationEntityStatusRepository,
+                goonjErrorType, entityType, entityType.getDbName(), logger, errorClassifier, goonjContextProvider);
+    }
+
+    /**
+     * For a push whose sync bookmark is named differently from the Avni subject type it reads,
+     * e.g. the Demand push keeps its own "Avni Demand" bookmark, separate from the Demand pull's
+     */
+    public SubjectWorker(AvniSubjectRepository avniSubjectRepository,
+                         AvniIgnoredConceptsRepository avniIgnoredConceptsRepository,
+                         AvniGoonjErrorService avniGoonjErrorService,
+                         IntegratingEntityStatusRepository integrationEntityStatusRepository,
+                         GoonjErrorType goonjErrorType, GoonjEntityType entityType, String avniSubjectType, Logger logger,
+                         ErrorClassifier errorClassifier,
+                         GoonjContextProvider goonjContextProvider) {
         this.avniSubjectRepository = avniSubjectRepository;
         this.avniIgnoredConceptsRepository = avniIgnoredConceptsRepository;
         this.avniGoonjErrorService = avniGoonjErrorService;
@@ -53,6 +69,7 @@ public abstract class SubjectWorker implements ErrorRecordWorker {
         this.goonjErrorType = goonjErrorType;
         this.entityType = entityType;
         this.subjectType = entityType.getDbName();
+        this.avniSubjectType = avniSubjectType;
         this.logger = logger;
         this.errorClassifier = errorClassifier;
         this.goonjContextProvider = goonjContextProvider;
@@ -73,9 +90,9 @@ public abstract class SubjectWorker implements ErrorRecordWorker {
         while (true) {
             SubjectsResponse response;
             if(StringUtils.hasText(locationIdsFilterValue) || (Objects.nonNull(conceptsFilterValue) && !conceptsFilterValue.isEmpty())) {
-                response = avniSubjectRepository.getSubjects(readUptoDateTime, subjectType, locationIdsFilterValue, conceptsFilterValue);
+                response = avniSubjectRepository.getSubjects(readUptoDateTime, avniSubjectType, locationIdsFilterValue, conceptsFilterValue);
             } else {
-                response = avniSubjectRepository.getSubjects(readUptoDateTime, subjectType);
+                response = avniSubjectRepository.getSubjects(readUptoDateTime, avniSubjectType);
             }
             Subject[] subjects = response.getContent();
             int totalPages = response.getTotalPages();
@@ -161,7 +178,14 @@ public abstract class SubjectWorker implements ErrorRecordWorker {
     }
 
     private boolean shouldFilterSubject(Subject subject) {
-        return !subject.isCompleted() || subject.getVoided();
+        return !subject.isCompleted() || subject.getVoided() || shouldSkip(subject);
+    }
+
+    /**
+     * Subjects of this type that must not be sent to Salesforce, over and above incomplete and voided ones
+     */
+    protected boolean shouldSkip(Subject subject) {
+        return false;
     }
 
     private void updateErrorRecordAndSyncStatus(Subject subject, boolean updateSyncStatus, String sid) {

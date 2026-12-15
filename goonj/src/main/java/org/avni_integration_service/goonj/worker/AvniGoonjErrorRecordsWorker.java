@@ -8,6 +8,7 @@ import org.avni_integration_service.goonj.config.GoonjConstants;
 import org.avni_integration_service.goonj.config.GoonjContextProvider;
 import org.avni_integration_service.goonj.service.AvniGoonjErrorService;
 import org.avni_integration_service.goonj.worker.avni.ActivityWorker;
+import org.avni_integration_service.goonj.worker.avni.AvniDemandWorker;
 import org.avni_integration_service.goonj.worker.avni.DispatchReceiptWorker;
 import org.avni_integration_service.goonj.worker.avni.DistributionWorker;
 import org.avni_integration_service.goonj.worker.goonj.DemandEventWorker;
@@ -52,6 +53,8 @@ public class AvniGoonjErrorRecordsWorker {
     private InventoryEventWorker inventoryEventWorker;
     @Autowired
     private DispatchAddressEventWorker dispatchAddressEventWorker;
+    @Autowired
+    private AvniDemandWorker avniDemandWorker;
     @Autowired
     private GoonjContextProvider goonjContextProvider;
     @Autowired
@@ -114,6 +117,7 @@ public class AvniGoonjErrorRecordsWorker {
             if (errorRecord.getIntegratingEntityType().equals(GoonjEntityType.Dispatch.name())) return dispatchEventWorker;
             if (errorRecord.getIntegratingEntityType().equals(GoonjEntityType.Inventory.name())) return inventoryEventWorker;
             if (errorRecord.getIntegratingEntityType().equals(GoonjEntityType.DispatchAddress.name())) return dispatchAddressEventWorker;
+            if (errorRecord.getIntegratingEntityType().equals(GoonjEntityType.AvniDemand.name())) return avniDemandWorker;
         }
         throw new AssertionError(String.format("Invalid error record with AvniEntityType=%s / GoonjEntityType=%s", errorRecord.getAvniEntityType(), errorRecord.getIntegratingEntityType()));
     }

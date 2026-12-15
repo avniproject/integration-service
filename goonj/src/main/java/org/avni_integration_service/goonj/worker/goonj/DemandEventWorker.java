@@ -22,6 +22,8 @@ import java.util.Map;
 @Component
 public class DemandEventWorker extends GoonjEventWorker implements ErrorRecordWorker {
     private static final Logger logger = Logger.getLogger(DemandEventWorker.class);
+    private static final String IS_CREATED_FROM_AVNI_FIELD = "IsCreatedFromAvni";
+    private static final String SOURCE_ID_FIELD = "SourceId";
     private final DemandService demandService;
     private final AvniSubjectRepository avniSubjectRepository;
 
@@ -46,10 +48,21 @@ public class DemandEventWorker extends GoonjEventWorker implements ErrorRecordWo
 
     private void processDemand(Map<String, Object> demandResponse) {
         logger.debug(String.format("Processing demand: name %s || uuid %s", demandResponse.get("DemandName"), demandResponse.get("DemandId")));
+        if (isCreatedFromAvni(demandResponse)) {
+            /* Already in Avni under its own UUID (the SourceId). Creating it by External ID would duplicate it.
+               Linking the Demand Code back to it is Goonj-Data-Tech/work#52 */
+            logger.info(String.format("Skipping demand %s created from Avni, SourceId %s", demandResponse.get("DemandId"), demandResponse.get(SOURCE_ID_FIELD)));
+            return;
+        }
         Demand demand = Demand.from(demandResponse);
         Subject subject = demand.subjectWithoutObservations();
         demandService.populateObservations(subject, demand);
         avniSubjectRepository.create(subject);
+    }
+
+    static boolean isCreatedFromAvni(Map<String, Object> demandResponse) {
+        Object value = demandResponse.get(IS_CREATED_FROM_AVNI_FIELD);
+        return Boolean.TRUE.equals(value) || "true".equalsIgnoreCase(String.valueOf(value));
     }
 
     public void processError(String demandUuid) throws Exception {
