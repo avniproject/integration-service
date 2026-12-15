@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.avni_integration_service.avni.domain.Subject;
 import org.avni_integration_service.goonj.util.DateTimeUtil;
 import org.avni_integration_service.util.MapUtil;
+import org.springframework.util.StringUtils;
 
 import java.util.Arrays;
 import java.util.List;
@@ -20,6 +21,10 @@ public class DispatchAddress implements GoonjEntity {
     private static final String StateField = "State";
     private static final String DistrictField = "District";
     private static final String CreatedDateField = "CreatedDate";
+    /* Joins the parts of the Avni name; the Salesforce AddressName (DA-nnnn) is always the last part */
+    public static final String NAME_SEPARATOR = " - ";
+    /* Avni's subject picker searches only the name, so it carries what users know an address by */
+    private static final List<String> NAME_FIELDS = Arrays.asList("AccountName", "Village", "Block", DistrictField, AddressNameField);
     private static final List<String> Core_Fields = Arrays.asList(AddressIdField, AddressNameField, StateField,
             DistrictField, CreatedDateField, LastUpdatedDateTimeField);
     /* AccountId: we store the account name and code only. SelectedState: always equals State. Country: always India. */
@@ -36,11 +41,25 @@ public class DispatchAddress implements GoonjEntity {
         Subject subject = new Subject();
         subject.setSubjectType(SUBJECT_TYPE);
         subject.setExternalId(MapUtil.getString(AddressIdField, response));
-        subject.setFirstName(MapUtil.getString(AddressNameField, response));
+        subject.setFirstName(name());
         subject.setRegistrationDate(DateTimeUtil.convertToDateFromGoonjDateString(MapUtil.getString(CreatedDateField, response)));
         subject.setAddressMap(getAddressMap(StateField, DistrictField, response));
         subject.setVoided(false);
         return subject;
+    }
+
+    /* e.g. "SOCIAL DEVELOPMENT SOCIETY - Udulibeda - Mathili - Malkangiri - DA-4592"; blank parts are left out */
+    private String name() {
+        return NAME_FIELDS.stream().map(field -> MapUtil.getString(field, response))
+                .filter(StringUtils::hasText).map(String::trim)
+                .collect(Collectors.joining(NAME_SEPARATOR));
+    }
+
+    /* The Salesforce AddressName from an Avni Dispatch Address name; works for names from before the parts were added too */
+    public static String salesforceAddressName(String avniName) {
+        if (avniName == null) return null;
+        int lastSeparator = avniName.lastIndexOf(NAME_SEPARATOR);
+        return lastSeparator < 0 ? avniName : avniName.substring(lastSeparator + NAME_SEPARATOR.length());
     }
 
     @Override

@@ -47,7 +47,7 @@ public class DemandPushRequestTest {
         dispatchAddress = new Subject();
         dispatchAddress.setUuid("da-uuid");
         dispatchAddress.setExternalId("a1BHF000001SFADDR");
-        dispatchAddress.setFirstName("Rohit test AC - Patna");
+        dispatchAddress.setFirstName("Rohit test AC - Kankarbagh - Patna - DA-4610");
         dispatchAddress.setObservations(new HashMap<>(Map.of("Account  name", "Rohit test AC", "Account code", "ACC-270895")));
     }
 
@@ -59,7 +59,7 @@ public class DemandPushRequestTest {
         assertEquals("Rohit test AC", dto.getNameOfAccount());
         assertEquals("ACC-270895", dto.getAccountCode());
         assertEquals("a1BHF000001SFADDR", dto.getDispatchAddressId());
-        assertEquals("Rohit test AC - Patna", dto.getDispatchAddressName());
+        assertEquals("DA-4610", dto.getDispatchAddressName());
         assertEquals("CFW", dto.getTypeOfInitiative());
         assertEquals("Purchase material;Other", dto.getTypeOfMaterialNeeded());
         assertEquals("Ragpickers;Weavers", dto.getTargetCommunity());

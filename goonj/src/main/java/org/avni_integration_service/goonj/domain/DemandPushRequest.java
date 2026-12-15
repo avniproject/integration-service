@@ -34,7 +34,7 @@ public class DemandPushRequest implements DemandConstants {
         dto.setAccountCode((String) dispatchAddress.getObservation(DISPATCH_ADDRESS_ACCOUNT_CODE));
         dto.setDispatchAddressId(dispatchAddress.getExternalId());
         /* Subject.getFirstName() looks in the observations, but the API returns the name as a top-level field */
-        dto.setDispatchAddressName((String) dispatchAddress.get(Subject.FirstNameFieldName));
+        dto.setDispatchAddressName(DispatchAddress.salesforceAddressName((String) dispatchAddress.get(Subject.FirstNameFieldName)));
 
         dto.setTypeOfInitiative(joinMultiSelect(demand.getObservation(TYPE_OF_INITIATIVE)));
         dto.setTypeOfMaterialNeeded(joinMultiSelect(demand.getObservation(TYPE_OF_MATERIAL_NEEDED)));
