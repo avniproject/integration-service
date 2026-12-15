@@ -111,6 +111,16 @@ public class OralScreeningRecordTest {
     }
 
     @Test
+    public void aWorkerWhoStillRefersIsSentAsReferringAnyway() {
+        GeneralEncounter s = screening("s5");
+        s.addObservation("No referral required as app found no suspicious lesions. Do you still want to refer?", "Yes");
+
+        Map<String, Object> record = OralScreeningRecord.from(s, patient(), TanuhConceptsFixture.defaults(), SIGN);
+
+        assertEquals(true, record.get("flw_refers_anyway"));
+    }
+
+    @Test
     public void thePhotoCountsPairTheWorkersAnswerWithTheModelsVerdictByRow() {
         Map<String, Object> record = OralScreeningRecord.from(fullScreening(), patient(), TanuhConceptsFixture.defaults(), SIGN);
 

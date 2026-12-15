@@ -110,6 +110,23 @@ WHERE s.name = 'tanuh_prod'
                   WHERE x.integration_system_id = s.id
                     AND (x.uuid = m.uuid OR (x.int_system_value = m.key AND x.mapping_group_id = g.id AND NOT x.is_voided)));
 
+-- A row with the bundle's uuid that was voided blocks the insert above, since the uuid is unique within the
+-- organisation, and the job ignores voided rows. This puts it back, unless the key is active under another uuid.
+UPDATE mapping_metadata x
+SET is_voided = false, int_system_value = m.key, avni_value = m.name, mapping_group_id = g.id, mapping_type_id = t.id
+FROM integration_system s
+JOIN mapping_group g ON g.integration_system_id = s.id AND g.uuid = 'd41712c8-beec-4019-b03b-70fcfe0907b6'
+JOIN mapping_type t ON t.integration_system_id = s.id AND t.uuid = '1acc87b6-48b2-432d-9762-506e9513f779'
+CROSS JOIN (VALUES
+    ('worker_still_refers', 'No referral required as app found no suspicious lesions. Do you still want to refer?',
+     'a60340ff-2024-4941-8c84-018d79a1b90e')
+) AS m(key, name, uuid)
+WHERE s.name = 'tanuh_prod'
+  AND x.integration_system_id = s.id AND x.uuid = m.uuid AND x.is_voided
+  AND NOT EXISTS (SELECT 1 FROM mapping_metadata y
+                  WHERE y.integration_system_id = s.id AND y.int_system_value = m.key
+                    AND y.mapping_group_id = g.id AND NOT y.is_voided);
+
 -- ============================================================
 -- Verification: what this organisation now has
 -- ============================================================
