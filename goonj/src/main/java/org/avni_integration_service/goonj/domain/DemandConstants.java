@@ -16,7 +16,7 @@ public interface DemandConstants {
     String TYPE_OF_INITIATIVE = "Type of Initiative";
     String TYPE_OF_DISASTER = "Type of Disaster";
     String TARGET_COMMUNITY = "Target Community";
-    String NUMBER_OF_PEOPLE = "No. of People";
+    String NUMBER_OF_PEOPLE = "Number of people";
     String TILL_WHEN_REQUIRED = "Till when is the material required";
     String WHETHER_URGENT = "Whether material is on an urgent basis?";
     String REASON_FOR_URGENCY = "Reason for urgency";

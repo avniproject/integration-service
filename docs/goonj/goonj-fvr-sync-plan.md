@@ -1,5 +1,7 @@
 # FVR (Field Visit Report): Avni to Salesforce sync plan
 
+Requirement document (from Goonj): [FVR doc](https://docs.google.com/spreadsheets/d/1ioJ1kMl1fCNIJT9ncxmel49RzurDIlNVIg0DgGYKGGM/edit?gid=2015553388#gid=2015553388)
+
 ## What we're building
 
 A new FVR form in Avni. When a Field POC submits it, the record is pushed to Salesforce, where the FVR code is generated. It works the same way as Activity sync today.

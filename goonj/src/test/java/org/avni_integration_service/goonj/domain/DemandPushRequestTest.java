@@ -30,7 +30,7 @@ public class DemandPushRequestTest {
         obs.put("Type of Initiative", "CFW");
         obs.put("Type of Disaster", "Fire");
         obs.put("Target Community", List.of("Ragpickers", "Weavers"));
-        obs.put("No. of People", 50.0);
+        obs.put("Number of people", 50.0);
         obs.put("Whether material is on an urgent basis?", "No");
         obs.put("Is Local Demand", "Yes");
         obs.put("Any Other Remark", "Created in Avni");
