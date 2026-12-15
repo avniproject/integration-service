@@ -102,6 +102,13 @@ public class TanuhConfig {
         return !"false".equalsIgnoreCase(getStringConfigValue("dqs_enabled", "true").trim());
     }
 
+    // Whether a screening that fails the data quality check is kept from Tanuh's model. It is not, since Tanuh made the
+    // check information only (Fathima for Tanuh, 15 Dec 2026, PE-375). Only true blocks, so a missing or mistyped row
+    // never strands screenings.
+    public boolean qcFailBlocksTheModel() {
+        return "true".equalsIgnoreCase(getStringConfigValue("qc_blocks_model", "false").trim());
+    }
+
     // The data quality service's address, with no trailing slash; null when the organisation has none configured.
     public String getDqsApiUrl() {
         String value = getStringConfigValue("dqs_api_url", null);

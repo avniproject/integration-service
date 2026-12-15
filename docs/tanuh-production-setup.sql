@@ -20,6 +20,8 @@
 --   5. The data quality check is off for now (dqs_enabled 'false', decided 17 Nov 2026): leave dqs_api_url empty. To switch
 --      it on later, set dqs_api_url to https://samvit-dqs.tanuh.ai and dqs_enabled 'true' (docs/tanuh-runbook.md,
 --      "The data quality service").
+--      A screening that fails the check still goes to Tanuh's model, because qc_blocks_model is 'false' (Fathima for
+--      Tanuh, 15 Dec 2026, PE-375); set it to 'true' to keep failed screenings from the model.
 --   6. Replace <OCSHR_API_URL> with the model service's address from Tanuh's guide on PE-248, and
 --      <OCSHR_CREDENTIAL_CONFIG_JSON> with Tanuh's credential file, its JSON pasted whole; it holds no secret.
 --      Replace <HIGH_RISK_AVNI_USER> with the Avni user Tanuh's service writes production's results as. It is not
@@ -65,6 +67,7 @@ CROSS JOIN (VALUES
     ('high_risk_avni_user', '<HIGH_RISK_AVNI_USER>', false),
     ('avni_organisation_id', '<AVNI_ORGANISATION_ID>', false),
     ('dqs_enabled', 'false', false),
+    ('qc_blocks_model', 'false', false),
     ('dqs_api_url', '', false),
     ('dqs_tenant', 'samvit', false),
     ('qc_fail_rules', 'ST-001,QC-030', false)

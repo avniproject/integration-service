@@ -59,7 +59,7 @@ Settings are rows in `integration_system_config` for the organisation's integrat
 
 - `high_risk_avni_user`: the Avni user Tanuh's model service writes its results as (`highrisk@tanuh_uat` on UAT). The job writes `OCSHR Call Made` after a hand-over only if that user or the job user changed the screening last, because Tanuh's result can land before the job's write. A screening that user changed last is not checked again. Set it before switching on: without it, each result Tanuh writes looks like a worker's edit, so the screening goes to the data quality service again. It is not sent to the model again (section 18).
 - `ocshr_api_url`, `ocshr_credential_config`, `ocshr_service_account`, `ocshr_audience` and `avni_organisation_id`: section 17.
-- `dqs_enabled`, `dqs_api_url`, `dqs_tenant`, `qc_fail_rules` and `breast_cancer_screening_qc_fail_rules`: section 14.
+- `dqs_enabled`, `dqs_api_url`, `dqs_tenant`, `qc_blocks_model`, `qc_fail_rules` and `breast_cancer_screening_qc_fail_rules`: section 14.
 
 ## 7. Stopping an organisation
 
@@ -152,6 +152,8 @@ The data quality service (DQS, repository `data-quality-service`) checks each sc
 
 **Off for production for now.** Its setup script sets `dqs_enabled` to `false` (decided 17 Nov 2026), so the job does not call this service for it and writes no QC verdict (section 1). The staging and UAT scripts set it to `true`, against the staging service. Only `false` turns the check off; with no row, or any other value, it is on. To switch it on: set `dqs_api_url`, let the job user in (below), add the QC questions to the organisation (section 2, step 1), set `dqs_enabled` to `true`, and restart. Screenings already marked keep their `OCSHR Call Made` and are not sent again.
 
+**Failing the check does not keep a screening from the model.** Tanuh made the check information only (Fathima for Tanuh, 15 Dec 2026, PE-375), so `qc_blocks_model` is `false` in every setup script. With it `false`, a screening marked `QC Fail` is still sent to Tanuh's model. With it `true`, the screening is held back as before. Only `true` blocks. Like every setting it is read at start, so a change needs a restart and no new build.
+
 ### What is sent
 
 Each Oral Screening the main job reads (section 1) is posted as one record to `POST <dqs_api_url>/v1/<dqs_tenant>/records/oral_screening`. An edited screening is sent again under the same record id, and the service replaces its copy. The record carries the screening's uuid as `record_id`, the patient's uuid as `beneficiary_id`, the username of whoever created it as `worker_id`, the LGD code of the patient's village as `village_id`, the visit time, the device's entry time, the time this version reached Avni as `received_at`, the screening's answers, counts of how the worker's and the on-device model's photo verdicts agree, and `image_urls`: a link to each photo, in the form's order, signed by Avni just before each post, after the job user's sign-in, so a record sent again after a refused token carries fresh links. A signed link lasts two minutes, so the service fetches the photos while it handles the record, scores each as a photo record before it scores the screening, and never keeps the links. It downloads only from the link prefixes its `DQS_IMAGE_URL_PREFIXES` lists (below). A photo Avni refuses to sign, because it is outside the organisation's media storage, fails QC without the screening being sent, and gets `OCSHR Call Made` `No` (section 17). A photo whose answer is not the full http or https address of an uploaded file, in S3, MinIO or other storage, such as the bare `<uuid>.jpg` a phone leaves when its upload did not finish, is handled differently: nothing of the screening is sent to the service, its patient's registration included, or to Tanuh's model, it is marked `QC Fail`, and Bugsnag gets a `tanuh:PHOTO_NOT_UPLOADED` warning naming the photo's number. `OCSHR Call Made` is left empty, so the edit that brings the photo's address is checked again and, if it passes, handed to Tanuh's model. A screening like this already waiting in the error queue is marked the same way on its next retry and stops waiting. Any other failure to sign fails the screening as `ScreeningProcessingFailed` (section 8), and the retry job sends it again. The field mapping is in `tanuh/src/main/java/org/avni_integration_service/tanuh/dqs/OralScreeningRecord.java`.
@@ -167,6 +169,7 @@ What is not sent: other visit types, a patient with no screening, the photograph
 ### Settings
 
 - `dqs_enabled`: `false` skips the data quality check (above); with no row, or any other value, the check runs.
+- `qc_blocks_model`: whether a screening that fails the check is kept from Tanuh's model. Only `true` keeps it; with no row, or any other value, it is sent. The setup scripts set `false`.
 - `dqs_api_url`: the service's address, one name per organisation:
 
   | Organisation | `dqs_api_url` | Service |

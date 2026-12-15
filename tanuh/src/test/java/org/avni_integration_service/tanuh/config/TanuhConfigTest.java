@@ -62,6 +62,17 @@ public class TanuhConfigTest {
         assertFalse(configWith("dqs_enabled", " FALSE ").isDataQualityCheckOn());
     }
 
+    // Blocks only when the setting says true, so a missing or mistyped row never strands a screening.
+    @Test
+    public void qcFailBlocksTheModelOnlyWhenTheSettingSaysTrue() {
+        assertFalse(configWith().qcFailBlocksTheModel());
+        assertTrue(configWith("qc_blocks_model", "true").qcFailBlocksTheModel());
+        assertTrue(configWith("qc_blocks_model", " TRUE ").qcFailBlocksTheModel());
+        assertFalse(configWith("qc_blocks_model", "false").qcFailBlocksTheModel());
+        assertFalse(configWith("qc_blocks_model", "").qcFailBlocksTheModel());
+        assertFalse(configWith("qc_blocks_model", "yes").qcFailBlocksTheModel());
+    }
+
     @Test
     public void connectionSettingsComeFromTheRows() {
         TanuhConfig config = configWith("avni_api_url", "http://localhost:8021", "avni_user", "integration@tanuh_uat_local",

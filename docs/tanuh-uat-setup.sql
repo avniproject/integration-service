@@ -18,6 +18,8 @@
 --      (docs/tanuh-runbook.md, "The data quality service"). Before the restart, let the job user into that service
 --      ("Letting the job user in"); until then every screening waits with DataQualityCallFailed. The organisation's
 --      tenant there is samvit-uat. The organisation needs the QC questions the job writes (section 2, step 1).
+--      A screening that fails the check still goes to Tanuh's model, because qc_blocks_model is 'false' (Fathima for
+--      Tanuh, 15 Dec 2026, PE-375); set it to 'true' to keep failed screenings from the model.
 --   6. Replace <OCSHR_API_URL> with the model service's address from Tanuh's guide on PE-248, and
 --      <OCSHR_CREDENTIAL_CONFIG_JSON> with Tanuh's credential file, its JSON pasted whole; it holds no secret.
 --      Replace <HIGH_RISK_AVNI_USER> with the Avni user Tanuh's service writes its results as: highrisk@tanuh_uat.
@@ -65,6 +67,7 @@ CROSS JOIN (VALUES
     ('high_risk_avni_user', '<HIGH_RISK_AVNI_USER>', false),
     ('avni_organisation_id', '<AVNI_ORGANISATION_ID>', false),
     ('dqs_enabled', 'true', false),
+    ('qc_blocks_model', 'false', false),
     ('dqs_api_url', 'https://samvit-dqs-uat.tanuh.ai', false),
     ('dqs_tenant', 'samvit-uat', false),
     ('qc_fail_rules', 'ST-001,QC-030', false),

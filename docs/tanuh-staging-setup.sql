@@ -17,6 +17,8 @@
 --      let the job user into that service ("Letting the job user in"); until then every screening waits with
 --      DataQualityCallFailed. The organisation's tenant there is samvit-staging. The organisation needs the QC questions
 --      the job writes (docs/tanuh-runbook.md, section 2, step 1).
+--      A screening that fails the check still goes to Tanuh's model, because qc_blocks_model is 'false' (Fathima for
+--      Tanuh, 15 Dec 2026, PE-375); set it to 'true' to keep failed screenings from the model.
 --   5. Tanuh's model service is not set up for staging yet, so this sets none of its settings (ocshr_api_url,
 --      ocshr_credential_config, high_risk_avni_user, avni_organisation_id). A screening that passes QC with photos gets
 --      its verdict, then waits with HighRiskModelCallFailed, and the retry check (tanuh_stg-error) stays red. Add the
@@ -58,6 +60,7 @@ CROSS JOIN (VALUES
     ('main.scheduled.job.cron', '0 */15 * * * ?', false),
     ('error.scheduled.job.cron', '0 5/15 * * * ?', false),
     ('dqs_enabled', 'true', false),
+    ('qc_blocks_model', 'false', false),
     ('dqs_api_url', 'https://samvit-dqs-staging.tanuh.ai', false),
     ('dqs_tenant', 'samvit-staging', false),
     ('qc_fail_rules', 'ST-001,QC-030', false),
