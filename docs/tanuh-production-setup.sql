@@ -31,6 +31,9 @@
 --
 -- Afterwards, before the restart: import docs/tanuh-mapping-bundle as this organisation's bundle (docs/tanuh-runbook.md,
 -- "Question and answer names"). Without the names every job of the organisation fails.
+--
+-- On an organisation whose bundle was imported before a release that adds a key, run Step 5 before deploying that
+-- release (docs/tanuh-runbook.md, "A release that adds a key").
 -- ============================================================
 
 -- Step 0: a database built by migrations can leave this id sequence behind rows inserted with fixed ids.
@@ -88,6 +91,25 @@ CROSS JOIN (VALUES ('DataQualityCallFailed', '0'), ('HighRiskModelCallFailed', '
 WHERE s.name = 'tanuh_prod'
   AND NOT EXISTS (SELECT 1 FROM error_type e WHERE e.integration_system_id = s.id AND e.name = t.name);
 
+-- Step 5: question names added to docs/tanuh-mapping-bundle after the organisation's bundle was imported. Each row
+-- has the bundle's uuid, so a later bundle import updates it in place. A key the organisation already has, under any
+-- uuid, is left alone: a second row for one key stops every job. It needs the bundle's mapping group (Oral Screening)
+-- and type (Concept, voided on purpose), so on an organisation with no bundle yet it adds nothing.
+INSERT INTO mapping_metadata (int_system_value, avni_value, about, data_type_hint, integration_system_id,
+                              mapping_group_id, mapping_type_id, uuid, is_voided)
+SELECT m.key, m.name, NULL, NULL, s.id, g.id, t.id, m.uuid, false
+FROM integration_system s
+JOIN mapping_group g ON g.integration_system_id = s.id AND g.uuid = 'd41712c8-beec-4019-b03b-70fcfe0907b6'
+JOIN mapping_type t ON t.integration_system_id = s.id AND t.uuid = '1acc87b6-48b2-432d-9762-506e9513f779'
+CROSS JOIN (VALUES
+    ('worker_still_refers', 'No referral required as app found no suspicious lesions. Do you still want to refer?',
+     'a60340ff-2024-4941-8c84-018d79a1b90e')
+) AS m(key, name, uuid)
+WHERE s.name = 'tanuh_prod'
+  AND NOT EXISTS (SELECT 1 FROM mapping_metadata x
+                  WHERE x.integration_system_id = s.id
+                    AND (x.uuid = m.uuid OR (x.int_system_value = m.key AND x.mapping_group_id = g.id AND NOT x.is_voided)));
+
 -- ============================================================
 -- Verification: what this organisation now has
 -- ============================================================
@@ -106,3 +128,10 @@ SELECT name, follow_up_step, comparison_operator
 FROM error_type
 WHERE integration_system_id = (SELECT id FROM integration_system WHERE name = 'tanuh_prod')
 ORDER BY name;
+
+-- The job's names: one active row per key, and worker_still_refers among them.
+SELECT count(*) AS names, count(DISTINCT m.int_system_value) AS keys,
+       count(*) FILTER (WHERE m.int_system_value = 'worker_still_refers') AS worker_still_refers
+FROM mapping_metadata m
+JOIN mapping_group g ON g.id = m.mapping_group_id AND g.name = 'Oral Screening'
+WHERE m.integration_system_id = (SELECT id FROM integration_system WHERE name = 'tanuh_prod') AND NOT m.is_voided;
