@@ -215,7 +215,7 @@ A 200 means it was imported. Check the 37 rows on the admin app's mapping metada
 
 Importing the repository's bundle again puts every row back to the repository's name, undoing edits made on the organisation.
 
-**A release that adds a key.** The job refuses to run while any key it uses has no row, so a release that adds one stops every Tanuh job until the organisation has it. Before deploying such a release, add the new row on each organisation: in the admin app's mapping metadata screens, or by importing the bundle again, which also undoes the organisation's own edits. `worker_still_refers` was added this way.
+**A release that adds a key.** The job refuses to run while any key it uses has no row, so a release that adds one stops every Tanuh job until the organisation has it. Before deploying such a release, add the new row on each organisation by running its setup script again (`docs/tanuh-uat-setup.sql` or `docs/tanuh-production-setup.sql`), whose Step 5 adds only the missing keys and leaves the organisation's other rows as they are. Importing the bundle again also adds it, but undoes the organisation's own edits. `worker_still_refers` was added this way; afterwards the verification query shows 37 question names.
 
 **Changing a name.** Edit the row in the integration admin app's mapping metadata screens, working in the organisation's integration system. When Tanuh renames something for every organisation, change it in `docs/tanuh-mapping-bundle/mappingMetadata.json` too, so new organisations and the tests get the new name.
 
