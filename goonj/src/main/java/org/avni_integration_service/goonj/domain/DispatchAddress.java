@@ -24,7 +24,7 @@ public class DispatchAddress implements GoonjEntity {
     /* Joins the parts of the Avni name; the Salesforce AddressName (DA-nnnn) is always the last part */
     public static final String NAME_SEPARATOR = " - ";
     /* Avni's subject picker searches only the name, so it carries what users know an address by */
-    private static final List<String> NAME_FIELDS = Arrays.asList("AccountName", "Village", "Block", DistrictField, AddressNameField);
+    private static final List<String> NAME_FIELDS = Arrays.asList(StateField, DistrictField, "AccountName", AddressNameField);
     private static final List<String> Core_Fields = Arrays.asList(AddressIdField, AddressNameField, StateField,
             DistrictField, CreatedDateField, LastUpdatedDateTimeField);
     /* AccountId: we store the account name and code only. SelectedState: always equals State. Country: always India. */
@@ -48,7 +48,7 @@ public class DispatchAddress implements GoonjEntity {
         return subject;
     }
 
-    /* e.g. "SOCIAL DEVELOPMENT SOCIETY - Udulibeda - Mathili - Malkangiri - DA-4592"; blank parts are left out */
+    /* e.g. "Odisha - Malkangiri - SOCIAL DEVELOPMENT SOCIETY - DA-4592"; blank parts are left out */
     private String name() {
         return NAME_FIELDS.stream().map(field -> MapUtil.getString(field, response))
                 .filter(StringUtils::hasText).map(String::trim)

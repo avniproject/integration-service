@@ -79,7 +79,7 @@ public class DispatchAddressTest {
 
         assertEquals("Dispatch Address", subject.get(Subject.SubjectTypeFieldName));
         assertEquals("a1aS3000000I5ajIAC", subject.getExternalId());
-        assertEquals("SOCIAL DEVELOPMENT SOCIETY - Udulibeda - Mathili - Malkangiri - DA-4592", subject.get(Subject.FirstNameFieldName));
+        assertEquals("Odisha - Malkangiri - SOCIAL DEVELOPMENT SOCIETY - DA-4592", subject.get(Subject.FirstNameFieldName));
         assertEquals(Map.of("State", "Odisha", "District", "Malkangiri"), subject.getAddressMap());
         assertNotNull(subject.getRegistrationDate());
         assertFalse(subject.getVoided());
@@ -88,12 +88,11 @@ public class DispatchAddressTest {
     @Test
     public void nameLeavesOutBlankPartsAndEndsWithTheSalesforceName() {
         HashMap<String, Object> record = new HashMap<>(records[0]);
-        record.put("Village", null);
-        record.put("Block", " ");
+        record.put("AccountName", " ");
 
         Subject subject = DispatchAddress.from(record).subjectWithoutObservations();
 
-        assertEquals("SOCIAL DEVELOPMENT SOCIETY - Malkangiri - DA-4592", subject.get(Subject.FirstNameFieldName));
+        assertEquals("Odisha - Malkangiri - DA-4592", subject.get(Subject.FirstNameFieldName));
         assertEquals("DA-4592", DispatchAddress.salesforceAddressName((String) subject.get(Subject.FirstNameFieldName)));
         assertEquals("DA-4592", DispatchAddress.salesforceAddressName("DA-4592"));
     }
