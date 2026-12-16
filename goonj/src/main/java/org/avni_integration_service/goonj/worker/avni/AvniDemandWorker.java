@@ -62,13 +62,13 @@ public class AvniDemandWorker extends SubjectWorker {
         return integrationUser.equals(subject.getCreatedBy()) || integrationUser.equals(subject.getLastModifiedBy());
     }
 
-    /* The audit block on a subject holds the user's display name, not the username we log in with */
+    /* The audit block on a subject names users by username (as Avni stores it), so it is read from Avni rather than config */
     private String getIntegrationUserName() {
         if (integrationUserName == null) {
             Map<String, Object> me = avniHttpClient.get("/me", Map.class).getBody();
-            if (me == null || me.get("name") == null)
-                throw new IllegalStateException("Could not find the integration user's name in Avni");
-            integrationUserName = (String) me.get("name");
+            if (me == null || me.get("username") == null)
+                throw new IllegalStateException("Could not find the integration user's username in Avni");
+            integrationUserName = (String) me.get("username");
         }
         return integrationUserName;
     }

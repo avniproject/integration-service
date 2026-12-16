@@ -19,15 +19,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-/* Which Demands the push leaves alone: the audit block names users by display name */
+/* Which Demands the push leaves alone: the audit block names users by username */
 public class AvniDemandWorkerTest {
-    private static final String INTEGRATION_USER = "Goonj Integration";
+    private static final String INTEGRATION_USER = "integration@goonj";
     private AvniDemandWorker worker;
 
     @BeforeEach
     public void setUp() {
         AvniHttpClient avniHttpClient = mock(AvniHttpClient.class);
-        when(avniHttpClient.get(eq("/me"), eq(Map.class))).thenReturn(ResponseEntity.ok(Map.of("name", INTEGRATION_USER)));
+        when(avniHttpClient.get(eq("/me"), eq(Map.class))).thenReturn(ResponseEntity.ok(Map.of("name", "Goonj Integration", "username", INTEGRATION_USER)));
         worker = new AvniDemandWorker(mock(AvniSubjectRepository.class), mock(AvniIgnoredConceptsRepository.class),
                 mock(AvniGoonjErrorService.class), mock(IntegratingEntityStatusRepository.class), mock(DemandRepository.class),
                 avniHttpClient, mock(ErrorClassifier.class), mock(GoonjContextProvider.class));
@@ -35,7 +35,7 @@ public class AvniDemandWorkerTest {
 
     @Test
     public void demandEnteredByAUserIsSent() {
-        assertFalse(worker.shouldSkip(demand("Data POC", "Data POC")));
+        assertFalse(worker.shouldSkip(demand("poc@goonj", "poc@goonj")));
     }
 
     @Test
@@ -45,7 +45,12 @@ public class AvniDemandWorkerTest {
 
     @Test
     public void salesforceCodeWrittenOntoAnAvniDemandIsNotSentBack() {
-        assertTrue(worker.shouldSkip(demand("Data POC", INTEGRATION_USER)));
+        assertTrue(worker.shouldSkip(demand("poc@goonj", INTEGRATION_USER)));
+    }
+
+    @Test
+    public void displayNameIsNotMistakenForTheIntegrationUser() {
+        assertFalse(worker.shouldSkip(demand("Goonj Integration", "Goonj Integration")));
     }
 
     private static Subject demand(String createdBy, String lastModifiedBy) {
