@@ -48,13 +48,15 @@ public class DemandEventWorker extends GoonjEventWorker implements ErrorRecordWo
 
     private void processDemand(Map<String, Object> demandResponse) {
         logger.debug(String.format("Processing demand: name %s || uuid %s", demandResponse.get("DemandName"), demandResponse.get("DemandId")));
+        Demand demand = Demand.from(demandResponse);
         if (isCreatedFromAvni(demandResponse)) {
-            /* Already in Avni under its own UUID (the SourceId). Creating it by External ID would duplicate it.
-               Linking the Demand Code back to it is Goonj-Data-Tech/work#52 */
-            logger.info(String.format("Skipping demand %s created from Avni, SourceId %s", demandResponse.get("DemandId"), demandResponse.get(SOURCE_ID_FIELD)));
+            /* Already in Avni under its own UUID (the SourceId). Creating it by External ID would duplicate it,
+               so only the Salesforce code, ID and statuses are written onto it */
+            String avniUuid = (String) demandResponse.get(SOURCE_ID_FIELD);
+            logger.info(String.format("Linking demand %s to the Avni demand it was created from, uuid %s", demandResponse.get("DemandId"), avniUuid));
+            avniSubjectRepository.patch(avniUuid, demand.avniDemandLink());
             return;
         }
-        Demand demand = Demand.from(demandResponse);
         Subject subject = demand.subjectWithoutObservations();
         demandService.populateObservations(subject, demand);
         avniSubjectRepository.create(subject);

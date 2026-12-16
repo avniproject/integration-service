@@ -50,6 +50,27 @@ public class Demand implements GoonjEntity{
         return subject;
     }
 
+    /* Salesforce fields written back onto a Demand created in Avni, by the concept they go into (the read-only System information fields) */
+    private static final Map<String, String> AVNI_DEMAND_LINK_FIELDS = Map.of(
+            DemandIdField, "DemandId",
+            "AccountId", "AccountId",
+            DemandStatusField, "Demand Status",
+            DispatchStatusField, "Dispatch Status");
+
+    /**
+     * PATCH body that links a Demand created in Avni to its Salesforce Demand. Only these fields change,
+     * so what the user entered stays as it is.
+     */
+    public Map<String, Object> avniDemandLink() {
+        Map<String, Object> observations = new HashMap<>();
+        AVNI_DEMAND_LINK_FIELDS.forEach((sfField, concept) -> observations.put(concept, response.get(sfField)));
+        Map<String, Object> body = new HashMap<>();
+        body.put(Subject.ExternalIdFieldName, MapUtil.getString(DemandIdField, response));
+        body.put(Subject.FirstNameFieldName, MapUtil.getString(DemandNameField, response));
+        body.put("observations", observations);
+        return body;
+    }
+
     @Override
     public List<String> getObservationFields() {
         return response.keySet().stream().filter(s -> !Core_Fields.contains(s)).collect(Collectors.toList());

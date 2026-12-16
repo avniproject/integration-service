@@ -53,11 +53,13 @@ public class AvniDemandWorker extends SubjectWorker {
 
     /**
      * Demands that started in Salesforce were created in Avni by the Demand pull, i.e. by the integration user.
-     * They are never sent back.
+     * They are never sent back. Nor is a change the pull itself made (writing the Salesforce code and statuses
+     * onto a Demand created in Avni): sending it would change Salesforce, which the pull picks up again, and so on.
      */
     @Override
     protected boolean shouldSkip(Subject subject) {
-        return getIntegrationUserName().equals(subject.getCreatedBy());
+        String integrationUser = getIntegrationUserName();
+        return integrationUser.equals(subject.getCreatedBy()) || integrationUser.equals(subject.getLastModifiedBy());
     }
 
     /* The audit block on a subject holds the user's display name, not the username we log in with */

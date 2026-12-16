@@ -123,6 +123,12 @@ public class AvniSubjectRepository extends BaseAvniRepository {
         return responseEntity.getBody();
     }
 
+    // Changes only the fields in the body (e.g. "External ID", "First name", "observations"); observations are merged, a null value removes one.
+    public Subject patch(String uuid, Map<String, Object> body) {
+        ResponseEntity<Subject> responseEntity = avniHttpClient.patch(String.format("/api/subject/%s", uuid), body, Subject.class);
+        return responseEntity.getBody();
+    }
+
     public Subject delete(String deletedEntity) {
         String json = null;
         HashMap<String, String> queryParams = new HashMap<>();
