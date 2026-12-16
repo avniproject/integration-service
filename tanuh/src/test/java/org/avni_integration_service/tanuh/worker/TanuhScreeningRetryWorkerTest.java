@@ -69,6 +69,7 @@ public class TanuhScreeningRetryWorkerTest {
     private IntegratingEntityStatusRepository statuses;
     private final TanuhContextProvider context = new TanuhContextProvider();
     private FakeAvniEncounterRepository encounters;
+    private final FakeSentScreenings sent = new FakeSentScreenings();
     private TanuhScreeningRetryWorker retryWorker;
     private BreastCancerScreeningWorker breastCancerScreeningWorker;
 
@@ -80,7 +81,7 @@ public class TanuhScreeningRetryWorkerTest {
         context.set(config(true));
         context.setConcepts(TanuhConceptsFixture.defaults());
         encounters = new FakeAvniEncounterRepository(JOB_USER, Date.from(Instant.parse("2026-10-07T00:00:00Z")));
-        OralScreeningWorker worker = new OralScreeningWorker(encounters, subjects, dqs, downloader, model, errors, alerts, new FakeSentScreenings(), errorRecords,
+        OralScreeningWorker worker = new OralScreeningWorker(encounters, subjects, dqs, downloader, model, errors, alerts, sent, errorRecords,
                 statuses, context, ProcessScreeningTest.CLOCK, 10);
         breastCancerScreeningWorker = new BreastCancerScreeningWorker(encounters, subjects, dqs, errors, errorRecords, statuses, context, ProcessScreeningTest.CLOCK, 10);
         retryWorker = new TanuhScreeningRetryWorker(errorRecords, encounters, worker, breastCancerScreeningWorker, errors, context);
@@ -153,6 +154,15 @@ public class TanuhScreeningRetryWorkerTest {
         when(dqs.submit(eq(DqsClient.ORAL_SCREENING), any(Supplier.class))).thenReturn(ProcessScreeningTest.passed());
     }
 
+    // Sent while the data quality service was down: OCSHR Call Made Yes and no verdict, then changed last by this user.
+    private void sentWithoutAVerdict(String uuid, String lastChangedBy) {
+        GeneralEncounter s = screening(uuid, "No");
+        s.addObservation("OCSHR Call Made", "Yes");
+        encounters.touch(s, lastChangedBy);
+        sent.attempt(uuid, List.of("s3://prod-user-media/tanuh_uat/" + uuid + "-0.jpg"));
+        sent.answer(uuid, TanuhConcepts.Concept.YES);
+    }
+
     @Test
     public void aDeletedScreeningStopsWaitingWithoutASend() {
         screening("s1", "No").setVoided(true);
@@ -166,9 +176,14 @@ public class TanuhScreeningRetryWorkerTest {
         assertTrue(encounters.patchedUuids.isEmpty());
     }
 
+    // The job wrote its verdict and OCSHR Call Made, as when its record's delete failed. Without the verdict it would owe
+    // its check (owesQualityCheck), as one sent while the data quality service was down does.
     @Test
     public void aScreeningTheJobAlreadyWroteStopsWaitingWithoutASend() {
-        encounters.touch(screening("s1", "No"), JOB_USER);
+        GeneralEncounter s = screening("s1", "No");
+        s.addObservation("QC status", "QC Pass");
+        s.addObservation("OCSHR Call Made", "Yes");
+        encounters.touch(s, JOB_USER);
         ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
         waitingAre(record);
 
@@ -253,6 +268,87 @@ public class TanuhScreeningRetryWorkerTest {
         verify(errorRecords).delete(record);
         assertTrue(encounters.patchBodies.isEmpty());
         verifyNoInteractions(dqs, model, alerts);
+    }
+
+    // The main job sent it while the data quality service was down, and wrote OCSHR Call Made last. The verdict it owes
+    // is written now, and it is not sent again.
+    @Test
+    public void theRetryWritesTheOwedVerdictOnAScreeningTheJobSentWithoutOne() {
+        notBlocking();
+        sentWithoutAVerdict("s1", JOB_USER);
+        dqsPasses();
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of(ProcessScreeningTest.verdict("QC Pass")), encounters.patchBodies);
+        verifyNoInteractions(model);
+        verify(errorRecords).delete(record);
+    }
+
+    // Tanuh's model usually writes its result before the retry runs, so the screening was changed last by Tanuh's user.
+    @Test
+    public void theOwedCheckRunsEvenAfterTheModelWroteItsResult() {
+        notBlocking();
+        sentWithoutAVerdict("s1", ProcessScreeningTest.HIGH_RISK_USER);
+        dqsPasses();
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of(ProcessScreeningTest.verdict("QC Pass")), encounters.patchBodies);
+        verifyNoInteractions(model);
+        verify(errorRecords).delete(record);
+    }
+
+    @Test
+    public void aCheckStillOwedKeepsWaitingWithoutASecondSend() {
+        notBlocking();
+        sentWithoutAVerdict("s1", JOB_USER);
+        when(dqs.submit(eq(DqsClient.ORAL_SCREENING), any(Supplier.class))).thenThrow(new DqsException("DQS at dqs did not answer"));
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertFalse(retryWorker.processWaiting());
+
+        verifyNoInteractions(model);
+        assertTrue(encounters.patchBodies.isEmpty());
+        verify(errorRecords, never()).delete(any(ErrorRecord.class));
+        verify(errors).errorOccurred("s1", TanuhErrorService.DATA_QUALITY_CALL_FAILED, "DqsException: DQS at dqs did not answer");
+    }
+
+    // The main job met both outages: nothing was written to the screening, and its send is on record with no answer.
+    @Test
+    public void anOutageAndAFailedSendAreBothRetriedWithOneSend() throws Exception {
+        notBlocking();
+        screening("s1", "No");
+        sent.attempt("s1", List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg"));
+        when(dqs.submit(eq(DqsClient.ORAL_SCREENING), any(Supplier.class))).thenReturn(ProcessScreeningTest.failedRule());
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of(ProcessScreeningTest.verdict("QC Fail"), ProcessScreeningTest.callMade("Yes")), encounters.patchBodies);
+        verify(model, times(1)).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+        verify(errorRecords).delete(record);
+    }
+
+    // Switching qc_blocks_model back to true does not drop a check a screening still owes.
+    @Test
+    public void anOwedCheckStillRunsAfterTheSettingGoesBackToBlocking() {
+        sentWithoutAVerdict("s1", JOB_USER);
+        dqsPasses();
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of(ProcessScreeningTest.verdict("QC Pass")), encounters.patchBodies);
+        verifyNoInteractions(model);
+        verify(errorRecords).delete(record);
     }
 
     @Test

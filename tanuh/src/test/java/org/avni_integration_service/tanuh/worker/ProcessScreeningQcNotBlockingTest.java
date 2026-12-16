@@ -13,6 +13,7 @@ import org.avni_integration_service.tanuh.config.TanuhContextProvider;
 import org.avni_integration_service.tanuh.domain.TanuhConcepts.Concept;
 import org.avni_integration_service.tanuh.domain.TanuhConceptsFixture;
 import org.avni_integration_service.tanuh.dqs.DqsClient;
+import org.avni_integration_service.tanuh.dqs.DqsException;
 import org.avni_integration_service.tanuh.dqs.DqsResult;
 import org.avni_integration_service.tanuh.model.HighRiskModelClient;
 import org.avni_integration_service.tanuh.model.HighRiskModelException;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -70,16 +72,7 @@ public class ProcessScreeningQcNotBlockingTest {
 
     @BeforeEach
     public void setUp() throws Exception {
-        IntegrationSystemConfig user = new IntegrationSystemConfig();
-        user.setKey("avni_user");
-        user.setValue(JOB_USER);
-        IntegrationSystemConfig highRiskUser = new IntegrationSystemConfig();
-        highRiskUser.setKey("high_risk_avni_user");
-        highRiskUser.setValue(HIGH_RISK_USER);
-        IntegrationSystem system = new IntegrationSystem();
-        system.setId(15);
-        ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
-        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(List.of(user, highRiskUser)), system));
+        configure();
         context.setConcepts(TanuhConceptsFixture.defaults());
         encounters = new FakeAvniEncounterRepository(JOB_USER, Date.from(Instant.parse("2026-10-07T00:00:00Z")));
         worker = new OralScreeningWorker(encounters, subjects, dqs, downloader, model, errors, alerts, sent, errorRecords, statuses, context, CLOCK, 10);
@@ -96,6 +89,35 @@ public class ProcessScreeningQcNotBlockingTest {
     @AfterEach
     public void tearDown() {
         TanuhContextProvider.clear();
+    }
+
+    // The job user and Tanuh's user, without a qc_blocks_model row, and any other rows given.
+    private void configure(IntegrationSystemConfig... more) {
+        List<IntegrationSystemConfig> rows = new ArrayList<>(List.of(config("avni_user", JOB_USER), config("high_risk_avni_user", HIGH_RISK_USER)));
+        rows.addAll(List.of(more));
+        IntegrationSystem system = new IntegrationSystem();
+        system.setId(15);
+        ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
+        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(rows), system));
+    }
+
+    private static IntegrationSystemConfig config(String key, String value) {
+        IntegrationSystemConfig row = new IntegrationSystemConfig();
+        row.setKey(key);
+        row.setValue(value);
+        return row;
+    }
+
+    private void dqsIsDown() {
+        when(dqs.submit(eq(DqsClient.ORAL_SCREENING), any(Supplier.class))).thenThrow(new DqsException("DQS at dqs did not answer"));
+    }
+
+    // Sent first, and the outage recorded only after the send, so a retry running beside this run cannot send it too.
+    private void sentThenLeftWaitingForTheCheck() throws Exception {
+        verify(model).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+        InOrder order = inOrder(model, errors);
+        order.verify(model).submit(anyString(), anyList(), any());
+        order.verify(errors).errorOccurred("s1", TanuhErrorService.DATA_QUALITY_CALL_FAILED, "DqsException: DQS at dqs did not answer");
     }
 
     private GeneralEncounter screeningWithAPhoto(String uuid) {
@@ -255,5 +277,91 @@ public class ProcessScreeningQcNotBlockingTest {
         verifyNoInteractions(model);
         assertEquals(List.of(verdict("QC Fail")), encounters.patchBodies);
         assertEquals(Optional.of(Concept.YES), recordedAnswer("s1"));
+    }
+
+    // With the check off, a QC Fail from an earlier check does not hold back a hand-over that was cut short.
+    @Test
+    public void withTheCheckOffAJobWrittenQcFailIsHandedOver() throws Exception {
+        configure(config("dqs_enabled", "false"));
+        GeneralEncounter s = screeningWithAPhoto("s1");
+        s.addObservation("QC status", "QC Fail");
+        s.addObservation("QC check time", CHECK_TIME);
+        encounters.touch(s, JOB_USER);
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(s, true));
+
+        verifyNoInteractions(dqs);
+        assertEquals(List.of(callMade("Yes")), encounters.patchBodies);
+        verify(model).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+    }
+
+    // While a QC Fail does not hold a screening back, neither does the data quality service being down: the screening
+    // is sent with no verdict, and waits in the error queue for the retry to check it.
+    @Test
+    public void aDataQualityOutageStillSendsTheScreeningAndKeepsTheCheckWaiting() throws Exception {
+        GeneralEncounter s = screeningWithAPhoto("s1");
+        dqsIsDown();
+
+        assertEquals(ScreeningOutcome.FAILED, worker.processScreening(s, true));
+
+        assertEquals(List.of(callMade("Yes")), encounters.patchBodies);
+        sentThenLeftWaitingForTheCheck();
+    }
+
+    // A phone's edit can carry the verdict of the version before. Left on, the screening would look checked.
+    @Test
+    public void anOutageOnAnEditCarryingAnOldVerdictRemovesIt() throws Exception {
+        GeneralEncounter s = encounters.add("s1", Map.of(PHOTOS, List.of(row(S3_PHOTO, "No")),
+                "QC status", "QC Fail", "QC check time", "2026-10-06T09:15:00.000Z"));
+        encounters.touch(s, JOB_USER);
+        encounters.workerEdits("s1");
+        dqsIsDown();
+
+        assertEquals(ScreeningOutcome.FAILED, worker.processScreening(encounters.getGeneralEncounter("s1"), true));
+
+        Map<String, Object> verdictRemoved = new HashMap<>();
+        verdictRemoved.put("QC status", null);
+        verdictRemoved.put("QC check time", null);
+        assertEquals(List.of(verdictRemoved, callMade("Yes")), encounters.patchBodies);
+        assertNull(encounters.screenings.get("s1").getObservation("QC status"));
+        sentThenLeftWaitingForTheCheck();
+    }
+
+    @Test
+    public void aRegistrationOutageAlsoSendsTheScreening() throws Exception {
+        GeneralEncounter s = screeningWithAPhoto("s1");
+        when(dqs.submit(eq(DqsClient.REGISTRATION), anyMap())).thenThrow(new DqsException("DQS at dqs did not answer"));
+
+        assertEquals(ScreeningOutcome.FAILED, worker.processScreening(s, true));
+
+        assertEquals(List.of(callMade("Yes")), encounters.patchBodies);
+        sentThenLeftWaitingForTheCheck();
+    }
+
+    @Test
+    public void anOutageAndAFailedSendKeepTheScreeningWaitingForBoth() throws Exception {
+        GeneralEncounter s = screeningWithAPhoto("s1");
+        dqsIsDown();
+        when(model.submit(anyString(), anyList(), any())).thenThrow(new HighRiskModelException("Model service at ocshr did not answer: Read timed out"));
+
+        assertEquals(ScreeningOutcome.FAILED, worker.processScreening(s, true));
+
+        assertTrue(encounters.patchBodies.isEmpty());
+        verify(errors).errorOccurred(eq("s1"), eq(TanuhErrorService.DATA_QUALITY_CALL_FAILED), anyString());
+        verify(errors).errorOccurred(eq("s1"), eq(TanuhErrorService.MODEL_CALL_FAILED), anyString());
+        assertEquals(Optional.of(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), sent.find("s1").flatMap(SentScreenings.SentScreening::imageUris));
+        assertEquals(Optional.empty(), recordedAnswer("s1"));
+    }
+
+    @Test
+    public void anOutageOnAScreeningWithoutPhotosMarksItNotSentAndKeepsTheCheckWaiting() {
+        GeneralEncounter s = encounters.add("s1", Map.of("Able to Open Mouth?", "No"));
+        dqsIsDown();
+
+        assertEquals(ScreeningOutcome.FAILED, worker.processScreening(s, true));
+
+        assertEquals(List.of(callMade("No")), encounters.patchBodies);
+        verifyNoInteractions(model);
+        verify(errors).errorOccurred("s1", TanuhErrorService.DATA_QUALITY_CALL_FAILED, "DqsException: DQS at dqs did not answer");
     }
 }

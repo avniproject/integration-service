@@ -92,8 +92,10 @@ public class TanuhScreeningRetryWorker implements ErrorRecordWorker {
         // The job wrote it last, so its verdict stands and it is not checked a second time. It is handed over if it
         // still waits to be, and settled if not, whatever the record's newest reason: after a failed send and then a
         // failed read, the main job has moved past it and never lists it again, so this is its only way to be sent.
-        // A worker's edit since makes it a new version, which is checked in full below.
-        if (jobWroteLast)
+        // A worker's edit since makes it a new version, which is checked in full below. So is one sent while the data
+        // quality service was down, which owes its check (Fathima for Tanuh, 15 Dec 2026, PE-375), whoever wrote it
+        // last: Tanuh's result usually lands before this retry, and its write must not settle a check still owed.
+        if (jobWroteLast && !oralScreeningWorker.owesQualityCheck(screening))
             return settleBy(oralScreeningWorker.handOverAgain(screening), errorRecord, "handed over", "not waiting to be handed over");
         return settleBy(oralScreeningWorker.processScreening(screening, false), errorRecord, "checked", "no longer needs checking");
     }
