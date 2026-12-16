@@ -87,7 +87,7 @@ ORDER BY l.logged_at DESC;
 ```
 
 - `DataQualityCallFailed`: the data quality service did not take the screening. The message says why (section 14, "Reading a data quality failure"). The retry job tries again on every run. While `qc_blocks_model` is not `true`, the screening may already be with Tanuh's model: the outage does not hold back the send, and the record waits only for the verdict (section 14). Never delete this record by hand. Nothing else would check the screening, and it would keep no verdict. The reasons listed on a record do not say whether the screening was sent, because a reason stays listed until the record is settled. A retry that runs while the data quality service is still down, and whose send the model service takes, leaves the old `HighRiskModelCallFailed` next to `DataQualityCallFailed`. Only one log is kept per reason. `OCSHR Call Made` on the screening says whether it was sent. The retry sends a screening at most once, and checks it first if it still has no verdict.
-- `HighRiskModelCallFailed`: the screening's verdict is written (`QC Pass`, or `QC Fail` while `qc_blocks_model` is not `true`), but its hand-over failed: the model service did not answer, answered with an error, or refused the sign-in. One cause stops the send before any call: Avni failing to sign a photo for any reason other than refusing it, such as Avni being down. A photo Avni refuses with a 403 is not a wait: the screening is marked `No` (section 17). Nothing was written to `OCSHR Call Made`. When the record also lists `DataQualityCallFailed`, the screening has no verdict yet and may have been sent since; `OCSHR Call Made` on it says whether it was. The retry job hands it over again on every run, every 15 minutes, without checking it a second time. A field worker's edit in the meantime makes it a new version, which is checked in full. A 401 after one token renewal, a 403 and a 422 about the request's format are retried the same way on purpose: each means a setup or contract fault on one side, the red retry check is the signal, and nothing is lost while it is fixed.
+- `HighRiskModelCallFailed`: the screening's hand-over failed. With the check on, its verdict was written first (`QC Pass`, or `QC Fail` while `qc_blocks_model` is not `true`); with the check off it has none. The model service did not answer, answered with an error, or refused the sign-in. One cause stops the send before any call: Avni failing to sign a photo for any reason other than refusing it, such as Avni being down. A photo Avni refuses with a 403 is not a wait: the screening is marked `No` (section 17). Nothing was written to `OCSHR Call Made`. When the record also lists `DataQualityCallFailed`, the screening may have no verdict yet and may have been sent since; its `QC status` and `OCSHR Call Made` say which. The retry job hands it over again on every run, every 15 minutes, without checking it a second time. A field worker's edit in the meantime makes it a new version, which is checked in full. A 401 after one token renewal, a 403 and a 422 about the request's format are retried the same way on purpose: each means a setup or contract fault on one side, the red retry check is the signal, and nothing is lost while it is fixed.
   - If Tanuh's team confirms they hold the case, write `OCSHR Call Made` `Yes` on the screening in Avni and delete the record. The job's next check of the screening takes that `Yes` into its own record (section 18), so the screening is not sent again. If the record also lists `DataQualityCallFailed`, write the `Yes` and leave the record: the retry still owes the screening its check, writes the verdict once the service answers, and settles the record itself. Deleting it would leave the screening sent with no verdict, and nothing would ever check it.
 - `ScreeningProcessingFailed`: something else failed, such as reading the patient or a photo, or writing the verdict.
 
@@ -110,7 +110,7 @@ A retry check that stays red while new screenings are being checked usually mean
 
 1. Run the query in section 8 a few hours apart. A screening still listed with the same reason while others clear is one the retries cannot fix. Its message says why.
 2. If the cause can be fixed, such as a missing permission, fix it. The next retry run sends the screening and the check turns green.
-3. If it cannot be fixed, tell Tanuh's team which screening it is and why it waits. With `DataQualityCallFailed` or `ScreeningProcessingFailed` it has no QC verdict. With `DataQualityCallFailed` it may still have gone to the model service, while `qc_blocks_model` is not `true`; its `OCSHR Call Made` says whether it did. With `HighRiskModelCallFailed` as the only reason listed, it was not sent to the model service, and it carries its verdict. When `DataQualityCallFailed` is listed too, it has no verdict yet and may have been sent since; its `OCSHR Call Made` says whether it did. Each needs looking at by hand.
+3. If it cannot be fixed, tell Tanuh's team which screening it is and why it waits. The reasons listed say what failed, not where the screening stands: its `QC status` says whether it has a verdict, and its `OCSHR Call Made` whether it went to the model service. With `DataQualityCallFailed` it may have gone already, while `qc_blocks_model` is not `true`. With `HighRiskModelCallFailed` as the only reason listed, its hand-over did not finish: the send failed or timed out, or the model service took it and the job could not write `OCSHR Call Made`. The retry repeats a send whose answer was lost with the same photos, and writes back an answer the job already holds. Each needs looking at by hand.
 4. Then stop retrying it. On the service's error records page, switch on "processing disabled" for its record, or run the query below. The retry job skips it from its next run and the check turns green. While the record exists, the main job keeps leaving the screening alone, even after a worker edits it. Switching the setting off puts it back in the retries.
 
    A disabled `HighRiskModelCallFailed` record also leaves the job's record of the send with no answer (section 18). Switch it back on once the cause is fixed, so the retry settles it; or, if Tanuh's team confirm they hold the case, write `Yes` on the screening as in section 8.
@@ -158,7 +158,7 @@ The data quality service (DQS, repository `data-quality-service`) checks each sc
 
 **Failing the check does not keep a screening from the model.** Tanuh made the check information only (Fathima for Tanuh, 15 Dec 2026, PE-375), so `qc_blocks_model` is `false` in every setup script. With it `false`, a screening whose data fails the check's rules, and is marked `QC Fail`, is still sent to Tanuh's model. With it `true`, the screening is held back as before. Only `true` blocks. Photo problems keep a screening from the model whatever the setting: no photo, a photo not yet uploaded (the phone left a bare file name), and a photo Avni will not sign because it is outside the organisation's storage. Like every setting it is read at start, so a change needs a restart and no new build.
 
-**When the service is down or refuses the job.** With `qc_blocks_model` not `true`, a data quality failure does not hold back the send. That covers the service being down, an error answer such as a 400, 401, 403, 404 or 503, an answer that does not score the screening, and a missing or wrong address ("Reading a data quality failure", below). A screening the service gives no verdict for is sent to Tanuh's model with no verdict, if it may go (section 1), and waits with `DataQualityCallFailed` (section 8). Once the service answers, the retry job checks it and writes its verdict, even after Tanuh's result has landed. It is not sent again. So a setup fault, such as the job user not let in or a wrong tenant, sends every screening that may go with no verdict, and keeps the retry check red, until the setup is fixed. The retry then writes the verdicts. A phone's edit can carry the verdict of the version before; an outage removes that verdict, so the screening does not look checked. With `qc_blocks_model` `true`, the screening waits for its verdict before it can go, as before.
+**When the service is down or refuses the job.** With `qc_blocks_model` not `true`, a data quality failure does not hold back the send. That covers the service being down, an error answer such as a 400, 401, 403, 404 or 503, an answer that does not say how it scored the screening or ran no rule on it, and a missing or wrong address ("Reading a data quality failure", below). A screening the service gives no verdict for is sent to Tanuh's model with no verdict, if it may go (section 1), and waits with `DataQualityCallFailed` (section 8). Once the service answers, the retry job checks it and writes its verdict, even after Tanuh's result has landed. It is not sent again. So a setup fault, such as the job user not let in or a wrong tenant, sends every screening that may go with no verdict, and keeps the retry check red, until the setup is fixed. The retry then writes the verdicts. A phone's edit can carry the verdict of the version before; an outage removes that verdict, so the screening does not look checked. With `qc_blocks_model` `true`, the screening waits for its verdict before it can go, as before.
 
 **Switching `qc_blocks_model` back to `true`.** A screening marked `QC Fail` while it was not `true`, whose hand-over was cut short (section 8), is not sent while the setting stays `true`. Its `OCSHR Call Made` stays empty, and the clinician app shows it as "Not sent yet". A check a screening still owes after an outage still runs.
 
@@ -323,6 +323,41 @@ ORDER BY c.created_date_time DESC;
 ```
 
 Delete a row only to send a screening again on purpose, such as when Tanuh's team asks for a refused case again. Remove `OCSHR Call Made` from the screening in Avni as well, as the job sends only while it is empty. The next run then decides afresh from the screening as it is.
+
+### Sending the screenings the quality check held back
+
+Before `qc_blocks_model` existed, a screening that failed the check was not sent ([integration-service#141](https://github.com/avniproject/integration-service/issues/141), PE-375). Such screenings are marked `QC Fail` with `OCSHR Call Made` `No`, or with it empty if they were checked before that question existed (section 16, step 7). No run reads them again on their own. To send them once, after the deploy and restart, with `qc_blocks_model` not `true`:
+
+1. List them in Avni's database. Put the organisation's id in for `:org`, as in `psql -v org=<id>`:
+
+   ```sql
+   SELECT e.uuid
+   FROM encounter e
+   JOIN encounter_type et ON et.id = e.encounter_type_id AND et.name = 'Oral Screening'
+   JOIN concept qc ON qc.organisation_id = et.organisation_id AND qc.name = 'QC status' AND NOT qc.is_voided
+   JOIN concept fail ON fail.organisation_id = et.organisation_id AND fail.name = 'QC Fail' AND NOT fail.is_voided
+   JOIN concept cm ON cm.organisation_id = et.organisation_id AND cm.name = 'OCSHR Call Made' AND NOT cm.is_voided
+   JOIN concept_answer ca ON ca.concept_id = cm.id AND NOT ca.is_voided
+   JOIN concept no ON no.id = ca.answer_concept_id AND no.name = 'No'
+   WHERE et.organisation_id = :org AND NOT e.is_voided AND e.encounter_date_time IS NOT NULL
+     AND e.observations ->> qc.uuid = fail.uuid
+     AND coalesce(e.observations ->> cm.uuid, no.uuid) = no.uuid
+   ORDER BY e.last_modified_date_time;
+   ```
+
+2. In the integration service's database, delete the job's `NO` rows for them. Left in place, a row makes the job write the `No` back on the next run and send nothing.
+
+   ```sql
+   DELETE FROM tanuh_ocshr_case
+   WHERE integration_system_id = (SELECT id FROM integration_system WHERE name = 'tanuh_uat')
+     AND call_made = 'NO'
+     AND screening_uuid IN ('<uuid>', '<uuid>');
+   ```
+
+3. As a person, an admin and not the job user, send `PATCH /api/encounter/<uuid>` with the body `{"observations":{"OCSHR Call Made":null,"QC status":null}}` for each. Both answers go, so that every one of them changes. Avni does not save a PATCH that changes nothing as an edit, and the job would then not read the screening again.
+4. The next main run checks each one afresh as a person's version, writes its verdict, and sends those that may go (section 1), once each. One with no photo, or a photo outside the organisation's storage, comes back `No`. One with a photo still a bare file name stays `QC Fail` with `OCSHR Call Made` empty and waits for the phone's edit (section 14). Check the result with the query above and on the screenings.
+
+These steps were run on a local copy of the UAT organisation on 16 Dec 2026, against stand-ins for both services. Ship the clinician web app's PE-375 change with this run or after it. Until the run, the web app shows a screening marked `QC Fail` with `OCSHR Call Made` empty as waiting for its OCSHR result, though nothing will send it.
 
 ## 19. Breast cancer screenings
 
