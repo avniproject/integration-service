@@ -1,5 +1,6 @@
 package org.avni_integration_service.goonj.worker.goonj;
 
+import org.avni_integration_service.avni.domain.Subject;
 import org.avni_integration_service.goonj.domain.Demand;
 import org.junit.jupiter.api.Test;
 
@@ -38,5 +39,23 @@ public class DemandEventWorkerTest {
         assertEquals("a1CHF00000Be8Up2AJ", observations.get("DemandId"));
         assertEquals("Open", observations.get("Demand Status"));
         assertNull(observations.get("Dispatch Status"));
+    }
+
+    @Test
+    public void alreadyLinkedDemandIsLeftAlone() {
+        Map<String, Object> response = new HashMap<>(Map.of(
+                "DemandId", "a1CHF00000Be8Up2AJ", "DemandName", "2026/ACC-260450/ORS/610",
+                "AccountId", "001S3000009KwXQIA0", "DemandStatus", "Open"));
+        Map<String, Object> link = Demand.from(response).avniDemandLink();
+        Subject avniDemand = new Subject();
+        avniDemand.setExternalId("a1CHF00000Be8Up2AJ");
+        avniDemand.set("First name", "2026/ACC-260450/ORS/610");
+        avniDemand.setObservations(new HashMap<>(Map.of("DemandId", "a1CHF00000Be8Up2AJ", "AccountId", "001S3000009KwXQIA0",
+                "Demand Status", "Open", "Type of Initiative", "CFW")));
+
+        assertTrue(Demand.isLinked(avniDemand, link));
+
+        avniDemand.getObservations().put("Demand Status", "Draft");
+        assertFalse(Demand.isLinked(avniDemand, link));
     }
 }

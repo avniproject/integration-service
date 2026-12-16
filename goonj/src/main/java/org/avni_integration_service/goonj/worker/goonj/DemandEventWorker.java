@@ -53,8 +53,14 @@ public class DemandEventWorker extends GoonjEventWorker implements ErrorRecordWo
             /* Already in Avni under its own UUID (the SourceId). Creating it by External ID would duplicate it,
                so only the Salesforce code, ID and statuses are written onto it */
             String avniUuid = (String) demandResponse.get(SOURCE_ID_FIELD);
+            Subject avniDemand = avniSubjectRepository.getSubject(avniUuid);
+            if (avniDemand == null)
+                throw new RuntimeException(String.format("Avni demand %s, which Salesforce demand %s was created from, not found", avniUuid, demandResponse.get("DemandId")));
+            Map<String, Object> link = demand.avniDemandLink();
+            /* Salesforce returns the latest demand again on every run; writing unchanged values would only touch the Avni record */
+            if (Demand.isLinked(avniDemand, link)) return;
             logger.info(String.format("Linking demand %s to the Avni demand it was created from, uuid %s", demandResponse.get("DemandId"), avniUuid));
-            avniSubjectRepository.patch(avniUuid, demand.avniDemandLink());
+            avniSubjectRepository.patch(avniUuid, link);
             return;
         }
         Subject subject = demand.subjectWithoutObservations();

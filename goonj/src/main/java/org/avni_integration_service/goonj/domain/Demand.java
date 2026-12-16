@@ -71,6 +71,14 @@ public class Demand implements GoonjEntity{
         return body;
     }
 
+    /* True when the Avni Demand already has every value of the link, so there is nothing to write */
+    public static boolean isLinked(Subject avniDemand, Map<String, Object> link) {
+        Map<String, Object> observations = (Map<String, Object>) link.get("observations");
+        return link.entrySet().stream().filter(e -> !e.getKey().equals("observations"))
+                .allMatch(e -> Objects.equals(e.getValue(), avniDemand.get(e.getKey())))
+                && observations.entrySet().stream().allMatch(e -> Objects.equals(e.getValue(), avniDemand.getObservation(e.getKey())));
+    }
+
     @Override
     public List<String> getObservationFields() {
         return response.keySet().stream().filter(s -> !Core_Fields.contains(s)).collect(Collectors.toList());
