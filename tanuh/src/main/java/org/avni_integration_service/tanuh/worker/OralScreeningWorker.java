@@ -120,10 +120,15 @@ public class OralScreeningWorker {
             // A version the job or Tanuh's service wrote has been checked, so it is left alone, unless it still waits to
             // be handed over with OCSHR Call Made empty (awaitsHandOver). Then its hand-over was cut short: the job stopped
             // before writing Call Made, or Tanuh's result landed after a send that timed out. It is handed over without a
-            // second check. One sent while the data quality service was down owes its check (owesQualityCheck): the main
-            // job leaves it to the retry job, which checks it whoever wrote it last, as Tanuh's result usually lands first
-            // (Fathima for Tanuh, 15 Dec 2026, PE-375).
-            handOverCutShort = lastChangedByJobOrModel(s, config) && (checkOpenErrorRecord || !owesQualityCheck(s));
+            // second check. While qc_blocks_model is not true, a screening is sent when the data quality service is down
+            // (Fathima for Tanuh, 15 Dec 2026, PE-375), and then owes its check (owesQualityCheck). The main job leaves
+            // that check to the retry job, which checks it whoever wrote it last, as Tanuh's result usually lands first
+            // (Adam, 15 Dec 2026, PE-375). One that owes its check, with OCSHR Call Made empty and no send in the job's
+            // record, was never handed over: the job stopped after removing the verdict an edit carried and before the
+            // send. The main job checks it in full, as it does a person's version (Adam, 16 Dec 2026, PE-375). One with
+            // an open error record still waits for the retry job.
+            handOverCutShort = lastChangedByJobOrModel(s, config)
+                    && !(owesQualityCheck(s) && (!checkOpenErrorRecord || neverHandedOver(s, concepts)));
             if (handOverCutShort && !awaitsHandOver(s, concepts))
                 return skipped(uuid, "last changed by the job or the high-risk model service");
             if (checkOpenErrorRecord && errorRecordRepository.findByAvniEntityTypeAndEntityId(AvniEntityType.GeneralEncounter, uuid) != null)
@@ -247,7 +252,7 @@ public class OralScreeningWorker {
                 if (checked)
                     logger.info(String.format("Screening %s: %s written", uuid, passed ? concepts.name(Concept.QC_PASS) : concepts.name(Concept.QC_FAIL)));
                 else if (outage != null)
-                    logger.info(String.format("Screening %s has no verdict, as the data quality service did not answer%s%s", uuid,
+                    logger.info(String.format("Screening %s has no verdict, as the data quality service did not give one%s%s", uuid,
                             values.containsKey(qcStatus) ? "; the verdict it carried from the version before is removed" : "",
                             values.containsKey(callMade) ? String.format("; %s %s written", callMade, values.get(callMade)) : ""));
                 else
@@ -455,10 +460,16 @@ public class OralScreeningWorker {
     }
 
     // The check is on and the screening has no verdict, as one sent while the data quality service was down (Fathima for
-    // Tanuh, 15 Dec 2026, PE-375). Whatever qc_blocks_model says now, so switching it back to true drops no check owed.
+    // Tanuh, 15 Dec 2026, PE-375). Whatever qc_blocks_model says now, so switching it back to true drops no check owed
+    // (Adam, 15 Dec 2026, PE-375).
     public boolean owesQualityCheck(GeneralEncounter s) {
         return tanuhContextProvider.get().isDataQualityCheckOn()
                 && s.getObservation(tanuhContextProvider.getConcepts().name(Concept.QC_STATUS)) == null;
+    }
+
+    // OCSHR Call Made is empty on the screening, and the job's record holds no send for it.
+    private boolean neverHandedOver(GeneralEncounter s, TanuhConcepts concepts) {
+        return s.getObservation(concepts.name(Concept.OCSHR_CALL_MADE)) == null && sentScreenings.find(s.getUuid()).isEmpty();
     }
 
     // The photos as Tanuh's model reads them: S3 locations, in order and each once. Empty when there is none, or when

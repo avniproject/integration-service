@@ -3,6 +3,8 @@ package org.avni_integration_service.tanuh.worker;
 import org.avni_integration_service.avni.domain.GeneralEncounter;
 import org.avni_integration_service.avni.domain.Subject;
 import org.avni_integration_service.avni.repository.AvniSubjectRepository;
+import org.avni_integration_service.integration_data.domain.AvniEntityType;
+import org.avni_integration_service.integration_data.domain.error.ErrorRecord;
 import org.avni_integration_service.integration_data.domain.IntegrationSystem;
 import org.avni_integration_service.integration_data.domain.config.IntegrationSystemConfig;
 import org.avni_integration_service.integration_data.domain.config.IntegrationSystemConfigCollection;
@@ -325,6 +327,50 @@ public class ProcessScreeningQcNotBlockingTest {
         assertEquals(List.of(verdictRemoved, callMade("Yes")), encounters.patchBodies);
         assertNull(encounters.screenings.get("s1").getObservation("QC status"));
         sentThenLeftWaitingForTheCheck();
+    }
+
+    // A process that dies between removing the old verdict and recording the send leaves the screening with the job as
+    // its last editor, no verdict, OCSHR Call Made empty and nothing recorded. It is checked and sent like a new one.
+    private GeneralEncounter leftByTheJobWithNoVerdictAndNoSend() {
+        GeneralEncounter s = screeningWithAPhoto("s1");
+        encounters.touch(s, JOB_USER);
+        return s;
+    }
+
+    @Test
+    public void aScreeningTheJobLeftWithNoVerdictAndNoSendIsCheckedAndSent() throws Exception {
+        GeneralEncounter s = leftByTheJobWithNoVerdictAndNoSend();
+        dqsSays(passed());
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(s, true));
+
+        verify(dqs).submit(eq(DqsClient.ORAL_SCREENING), any(Supplier.class));
+        assertEquals(List.of(verdict("QC Pass"), callMade("Yes")), encounters.patchBodies);
+        verify(model, times(1)).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+    }
+
+    @Test
+    public void aScreeningTheJobLeftWithNoVerdictAndNoSendWaitsWhileItsRecordIsOpen() {
+        GeneralEncounter s = leftByTheJobWithNoVerdictAndNoSend();
+        when(errorRecords.findByAvniEntityTypeAndEntityId(AvniEntityType.GeneralEncounter, "s1")).thenReturn(new ErrorRecord());
+
+        assertEquals(ScreeningOutcome.SKIPPED, worker.processScreening(s, true));
+
+        verifyNoInteractions(dqs, model);
+        assertTrue(encounters.patchBodies.isEmpty());
+    }
+
+    // A send whose answer was lost is repeated with its first photos, and the check still waits.
+    @Test
+    public void aScreeningTheJobLeftWithNoVerdictAndASendWithNoAnswerIsSentAgainWithoutACheck() throws Exception {
+        GeneralEncounter s = leftByTheJobWithNoVerdictAndNoSend();
+        sent.attempt("s1", List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg"));
+
+        assertEquals(ScreeningOutcome.WRITTEN, worker.processScreening(s, true));
+
+        verifyNoInteractions(dqs);
+        verify(model, times(1)).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+        assertEquals(List.of(callMade("Yes")), encounters.patchBodies);
     }
 
     @Test

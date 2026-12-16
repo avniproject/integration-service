@@ -345,6 +345,9 @@ public class ProcessScreeningTest {
     @Test
     public void lastChangedByTheJobIsSkippedWhateverTheCase() {
         GeneralEncounter s = screeningWithPhotos("s1", "No");
+        s.addObservation("QC status", "QC Pass");
+        s.addObservation("QC check time", CHECK_TIME);
+        s.addObservation("OCSHR Call Made", "Yes");
         encounters.touch(s, "INTEGRATION@Tanuh_UAT_Local");
 
         assertEquals(ScreeningOutcome.SKIPPED, worker.processScreening(s, true));
@@ -355,6 +358,9 @@ public class ProcessScreeningTest {
     @Test
     public void lastChangedByTheHighRiskServiceIsSkipped() {
         GeneralEncounter s = screeningWithPhotos("s1", "No");
+        s.addObservation("QC status", "QC Pass");
+        s.addObservation("QC check time", CHECK_TIME);
+        s.addObservation("OCSHR Call Made", "Yes");
         encounters.touch(s, "High-Risk@tanuh_uat_local");
 
         assertEquals(ScreeningOutcome.SKIPPED, worker.processScreening(s, true));
