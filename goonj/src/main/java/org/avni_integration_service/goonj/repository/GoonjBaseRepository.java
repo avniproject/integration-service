@@ -25,6 +25,7 @@ public abstract class GoonjBaseRepository {
     private static final Logger logger = Logger.getLogger(GoonjBaseRepository.class);
     private static final String DELETION_RECORD_ID = "recordId";
     private static final String DELETION_SOURCE_ID = "sourceId";
+    private static final String REQUEST_BODY_KEY = "request";
 
     private final IntegratingEntityStatusRepository integratingEntityStatusRepository;
     private final RestTemplate goonjRestTemplate;
@@ -117,7 +118,10 @@ public abstract class GoonjBaseRepository {
 
     protected HashMap<String, Object>[] createSingleEntity(String resource, HttpEntity<?> requestEntity) throws GoonjAvniRestException {
         String requestBodyString = ObjectJsonMapper.writeValueAsString(requestEntity.getBody());
-        Map<String, Object> requestBody = ObjectJsonMapper.readValue(requestBodyString, Map.class);
+        Object parsedRequestBody = ObjectJsonMapper.readValue(requestBodyString, Object.class);
+        /* Some endpoints take a bare JSON array; keep it under one key so it is still stored with the error */
+        Map<String, Object> requestBody = parsedRequestBody instanceof Map
+                ? (Map<String, Object>) parsedRequestBody : Map.of(REQUEST_BODY_KEY, parsedRequestBody);
         URI uri = URI.create(String.format("%s/%s", goonjContextProvider.get().getAppUrl(), resource));
         ParameterizedTypeReference<HashMap<String, Object>[]> responseType = new ParameterizedTypeReference<>() {};
         try {

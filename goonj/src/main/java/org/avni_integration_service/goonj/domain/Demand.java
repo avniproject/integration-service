@@ -50,6 +50,44 @@ public class Demand implements GoonjEntity{
         return subject;
     }
 
+    /* Salesforce fields written back onto a Demand created in Avni, by the concept they go into (the read-only System information fields) */
+    private static final Map<String, String> AVNI_DEMAND_LINK_FIELDS = Map.of(
+            DemandIdField, "DemandId",
+            "AccountId", "AccountId",
+            DemandStatusField, "Demand Status",
+            DispatchStatusField, "Dispatch Status");
+
+    /**
+     * PATCH body that links a Demand created in Avni to its Salesforce Demand. Only these fields change,
+     * so what the user entered stays as it is.
+     */
+    public Map<String, Object> avniDemandLink() {
+        Map<String, Object> observations = new HashMap<>();
+        AVNI_DEMAND_LINK_FIELDS.forEach((sfField, concept) -> observations.put(concept, response.get(sfField)));
+        Map<String, Object> body = new HashMap<>();
+        body.put(Subject.ExternalIdFieldName, MapUtil.getString(DemandIdField, response));
+        body.put(Subject.FirstNameFieldName, MapUtil.getString(DemandNameField, response));
+        body.put("observations", observations);
+        return body;
+    }
+
+    /* Fields of the link whose value the Avni Demand does not have yet, as "field: Avni value -> Salesforce value"; empty when there is nothing to write */
+    public static List<String> linkChanges(Subject avniDemand, Map<String, Object> link) {
+        List<String> changes = new ArrayList<>();
+        link.forEach((field, value) -> {
+            if (field.equals("observations")) return;
+            /* Avni returns the name among the observations, though it takes it as a top-level field */
+            Object avniValue = field.equals(Subject.FirstNameFieldName) ? avniDemand.getFirstName() : avniDemand.get(field);
+            if (!Objects.equals(value, avniValue))
+                changes.add(String.format("%s: %s -> %s", field, avniValue, value));
+        });
+        ((Map<String, Object>) link.get("observations")).forEach((concept, value) -> {
+            if (!Objects.equals(value, avniDemand.getObservation(concept)))
+                changes.add(String.format("%s: %s -> %s", concept, avniDemand.getObservation(concept), value));
+        });
+        return changes;
+    }
+
     @Override
     public List<String> getObservationFields() {
         return response.keySet().stream().filter(s -> !Core_Fields.contains(s)).collect(Collectors.toList());
