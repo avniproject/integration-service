@@ -95,9 +95,26 @@ public class TanuhScreeningRetryWorker implements ErrorRecordWorker {
         // A worker's edit since makes it a new version, which is checked in full below. So is one sent while the data
         // quality service was down, which owes its check (Fathima for Tanuh, 15 Dec 2026, PE-375), whoever wrote it
         // last: Tanuh's result usually lands before this retry, and its write must not settle a check still owed.
-        if (jobWroteLast && !oralScreeningWorker.owesQualityCheck(screening))
-            return settleBy(oralScreeningWorker.handOverAgain(screening), errorRecord, "handed over", "not waiting to be handed over");
-        return settleBy(oralScreeningWorker.processScreening(screening, false), errorRecord, "checked", "no longer needs checking");
+        boolean handOverOnly = jobWroteLast && !oralScreeningWorker.owesQualityCheck(screening);
+        ScreeningOutcome outcome = handOverOnly ? oralScreeningWorker.handOverAgain(screening) : oralScreeningWorker.processScreening(screening, false);
+        // With the check off, one that owes its check after an outage is handed over if it still waits to be, and keeps
+        // waiting, as a breast cancer screening does: the main job has moved past it, so settling it would leave it
+        // unchecked once the check is back on (code review, 17 Dec 2026, PE-375). Only a record of the outage waits:
+        // with the check off no screening has a verdict, so a send that failed then is settled as before.
+        if (!tanuhContextProvider.get().isDataQualityCheckOn() && owesCheckFromAnOutage(errorRecord, screening)) {
+            if (outcome == ScreeningOutcome.FAILED) return false;
+            logger.info(String.format("Screening %s keeps waiting for the quality check it owes: the data quality check is off", uuid));
+            return true;
+        }
+        return handOverOnly ? settleBy(outcome, errorRecord, "handed over", "not waiting to be handed over")
+                : settleBy(outcome, errorRecord, "checked", "no longer needs checking");
+    }
+
+    // The record holds a data quality outage, as one log per reason is kept, and the screening still has no verdict.
+    private boolean owesCheckFromAnOutage(ErrorRecord errorRecord, GeneralEncounter screening) {
+        return screening.getObservation(tanuhContextProvider.getConcepts().name(Concept.QC_STATUS)) == null
+                && errorRecord.getErrorRecordLogs().stream()
+                .anyMatch(log -> TanuhErrorService.DATA_QUALITY_CALL_FAILED.equals(log.getErrorType().getName()));
     }
 
     // A breast cancer screening has no hand-over: a version the job wrote carries its verdict, so it is settled as such, and

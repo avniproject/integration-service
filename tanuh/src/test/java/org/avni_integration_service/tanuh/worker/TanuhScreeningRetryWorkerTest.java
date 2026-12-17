@@ -96,6 +96,10 @@ public class TanuhScreeningRetryWorkerTest {
     }
 
     private static TanuhConfig config(boolean qcBlocksModel) {
+        return config(qcBlocksModel, true);
+    }
+
+    private static TanuhConfig config(boolean qcBlocksModel, boolean checkOn) {
         IntegrationSystemConfig user = new IntegrationSystemConfig();
         user.setKey("avni_user");
         user.setValue(JOB_USER);
@@ -105,8 +109,20 @@ public class TanuhScreeningRetryWorkerTest {
         IntegrationSystem system = new IntegrationSystem();
         system.setId(15);
         ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
-        List<IntegrationSystemConfig> rows = qcBlocksModel ? List.of(user, highRiskUser, ProcessScreeningTest.qcBlocksModel()) : List.of(user, highRiskUser);
+        List<IntegrationSystemConfig> rows = new ArrayList<>(List.of(user, highRiskUser));
+        if (qcBlocksModel) rows.add(ProcessScreeningTest.qcBlocksModel());
+        if (!checkOn) {
+            IntegrationSystemConfig off = new IntegrationSystemConfig();
+            off.setKey("dqs_enabled");
+            off.setValue("false");
+            rows.add(off);
+        }
         return new TanuhConfig(new IntegrationSystemConfigCollection(rows), system);
+    }
+
+    // The data quality check switched off (dqs_enabled false), not blocking.
+    private void checkOff() {
+        context.set(config(false, false));
     }
 
     // The organisation's settings without the qc_blocks_model row, so a QC Fail no longer keeps a screening from the model.
@@ -349,6 +365,103 @@ public class TanuhScreeningRetryWorkerTest {
         assertEquals(List.of(ProcessScreeningTest.verdict("QC Pass")), encounters.patchBodies);
         verifyNoInteractions(model);
         verify(errorRecords).delete(record);
+    }
+
+    // Switching the check off keeps a check still owed, as a breast cancer screening's is kept: the main job's read
+    // position has moved past the screening, so settling its record would leave it unchecked once the check is back on.
+    @Test
+    public void anOwedCheckKeepsWaitingWhileTheCheckIsOff() {
+        checkOff();
+        sentWithoutAVerdict("s1", JOB_USER);
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords, never()).delete(any(ErrorRecord.class));
+        verifyNoInteractions(dqs, model);
+        assertTrue(encounters.patchBodies.isEmpty());
+    }
+
+    @Test
+    public void anOwedCheckKeepsWaitingWhileTheCheckIsOffAfterTheModelWroteItsResult() {
+        checkOff();
+        sentWithoutAVerdict("s1", ProcessScreeningTest.HIGH_RISK_USER);
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords, never()).delete(any(ErrorRecord.class));
+        verifyNoInteractions(dqs, model);
+        assertTrue(encounters.patchBodies.isEmpty());
+    }
+
+    @Test
+    public void anOwedCheckKeptWhileTheCheckWasOffRunsOnceItIsBackOn() {
+        checkOff();
+        sentWithoutAVerdict("s1", JOB_USER);
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+        assertTrue(retryWorker.processWaiting());
+
+        notBlocking();
+        dqsPasses();
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of(ProcessScreeningTest.verdict("QC Pass")), encounters.patchBodies);
+        verifyNoInteractions(model);
+        verify(errorRecords).delete(record);
+    }
+
+    // Only a record of an outage keeps waiting. With the check off no screening has a verdict, so a send that failed
+    // while it was off is handed over and settled as before.
+    @Test
+    public void aSendThatFailedWhileTheCheckIsOffIsHandedOverAndSettled() throws Exception {
+        checkOff();
+        screening("s1", "No");
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of(ProcessScreeningTest.callMade("Yes")), encounters.patchBodies);
+        verify(model, times(1)).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+        verify(errorRecords).delete(record);
+        verifyNoInteractions(dqs);
+    }
+
+    // Both outages, then the check switched off: the send it still waits for goes now, once, and the record keeps
+    // waiting for the check.
+    @Test
+    public void anOwedSendGoesWhileTheCheckIsOffAndTheRecordKeepsWaitingForTheCheck() throws Exception {
+        checkOff();
+        screening("s1", "No");
+        sent.attempt("s1", List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg"));
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of(ProcessScreeningTest.callMade("Yes")), encounters.patchBodies);
+        verify(model, times(1)).submit(eq("s1"), eq(List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg")), any());
+        verify(errorRecords, never()).delete(any(ErrorRecord.class));
+        verifyNoInteractions(dqs);
+    }
+
+    @Test
+    public void anOwedSendThatStillFailsWhileTheCheckIsOffReportsFailure() throws Exception {
+        checkOff();
+        screening("s1", "No");
+        sent.attempt("s1", List.of("s3://prod-user-media/tanuh_uat/s1-0.jpg"));
+        doThrow(new HighRiskModelException("model down")).when(model).submit(any(), anyList(), any());
+        ErrorRecord record = waiting("s1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertFalse(retryWorker.processWaiting());
+
+        verify(errors).errorOccurred("s1", TanuhErrorService.MODEL_CALL_FAILED, "HighRiskModelException: model down");
+        verify(errorRecords, never()).delete(any(ErrorRecord.class));
     }
 
     @Test
