@@ -14,8 +14,9 @@
 --
 --   4. The data quality check is on, against the staging data quality service at https://samvit-dqs-staging.tanuh.ai
 --      (docs/tanuh-runbook.md, "The data quality service"). Before the restart,
---      let the job user into that service ("Letting the job user in"); until then every screening waits with
---      DataQualityCallFailed. The organisation's tenant there is samvit-staging. The organisation needs the QC questions
+--      let the job user into that service ("Letting the job user in"); until then every screening that may go is
+--      sent with no verdict and waits for its verdict with DataQualityCallFailed, as qc_blocks_model is 'false'
+--      (below). The organisation's tenant there is samvit-staging. The organisation needs the QC questions
 --      the job writes (docs/tanuh-runbook.md, section 2, step 1).
 --      A screening whose data fails the check's rules still goes to Tanuh's model, because qc_blocks_model is 'false'
 --      (Fathima for Tanuh, 15 Dec 2026, PE-375); set it to 'true' to keep it from the model. Photo problems keep a

@@ -277,7 +277,8 @@ public class OralScreeningWorker {
             return wrote ? ScreeningOutcome.WRITTEN : skipped(uuid, "already marked, and the data quality check is off");
         }
         // The outage is recorded after the hand-over, as every failure is: recorded before, it would let a retry running
-        // beside this run take the screening up mid-send and send it a second time.
+        // beside this run take the screening up mid-send and send it a second time. A stop between the two leaves it
+        // sent with no verdict and nothing waiting for its check, a gap runbook section 8 names with its remedy.
         if (send) handOver(s, wrote ? null : listedAt);
         return failed(uuid, TanuhErrorService.DATA_QUALITY_CALL_FAILED, outage);
     }
