@@ -71,12 +71,21 @@ public class Demand implements GoonjEntity{
         return body;
     }
 
-    /* True when the Avni Demand already has every value of the link, so there is nothing to write */
-    public static boolean isLinked(Subject avniDemand, Map<String, Object> link) {
-        Map<String, Object> observations = (Map<String, Object>) link.get("observations");
-        return link.entrySet().stream().filter(e -> !e.getKey().equals("observations"))
-                .allMatch(e -> Objects.equals(e.getValue(), avniDemand.get(e.getKey())))
-                && observations.entrySet().stream().allMatch(e -> Objects.equals(e.getValue(), avniDemand.getObservation(e.getKey())));
+    /* Fields of the link whose value the Avni Demand does not have yet, as "field: Avni value -> Salesforce value"; empty when there is nothing to write */
+    public static List<String> linkChanges(Subject avniDemand, Map<String, Object> link) {
+        List<String> changes = new ArrayList<>();
+        link.forEach((field, value) -> {
+            if (field.equals("observations")) return;
+            /* Avni returns the name among the observations, though it takes it as a top-level field */
+            Object avniValue = field.equals(Subject.FirstNameFieldName) ? avniDemand.getFirstName() : avniDemand.get(field);
+            if (!Objects.equals(value, avniValue))
+                changes.add(String.format("%s: %s -> %s", field, avniValue, value));
+        });
+        ((Map<String, Object>) link.get("observations")).forEach((concept, value) -> {
+            if (!Objects.equals(value, avniDemand.getObservation(concept)))
+                changes.add(String.format("%s: %s -> %s", concept, avniDemand.getObservation(concept), value));
+        });
+        return changes;
     }
 
     @Override

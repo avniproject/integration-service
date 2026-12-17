@@ -5,6 +5,7 @@ import org.avni_integration_service.goonj.domain.Demand;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -49,13 +50,14 @@ public class DemandEventWorkerTest {
         Map<String, Object> link = Demand.from(response).avniDemandLink();
         Subject avniDemand = new Subject();
         avniDemand.setExternalId("a1CHF00000Be8Up2AJ");
-        avniDemand.set("First name", "2026/ACC-260450/ORS/610");
-        avniDemand.setObservations(new HashMap<>(Map.of("DemandId", "a1CHF00000Be8Up2AJ", "AccountId", "001S3000009KwXQIA0",
+        /* As Avni returns it: the name among the observations */
+        avniDemand.setObservations(new HashMap<>(Map.of("First name", "2026/ACC-260450/ORS/610",
+                "DemandId", "a1CHF00000Be8Up2AJ", "AccountId", "001S3000009KwXQIA0",
                 "Demand Status", "Open", "Type of Initiative", "CFW")));
 
-        assertTrue(Demand.isLinked(avniDemand, link));
+        assertEquals(List.of(), Demand.linkChanges(avniDemand, link));
 
         avniDemand.getObservations().put("Demand Status", "Draft");
-        assertFalse(Demand.isLinked(avniDemand, link));
+        assertEquals(List.of("Demand Status: Draft -> Open"), Demand.linkChanges(avniDemand, link));
     }
 }

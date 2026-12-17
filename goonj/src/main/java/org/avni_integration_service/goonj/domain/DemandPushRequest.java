@@ -33,8 +33,8 @@ public class DemandPushRequest implements DemandConstants {
         dto.setNameOfAccount((String) dispatchAddress.getObservation(DISPATCH_ADDRESS_ACCOUNT_NAME));
         dto.setAccountCode((String) dispatchAddress.getObservation(DISPATCH_ADDRESS_ACCOUNT_CODE));
         dto.setDispatchAddressId(dispatchAddress.getExternalId());
-        /* Subject.getFirstName() looks in the observations, but the API returns the name as a top-level field */
-        dto.setDispatchAddressName(DispatchAddress.salesforceAddressName((String) dispatchAddress.get(Subject.FirstNameFieldName)));
+        /* Avni returns the name among the observations, which is where Subject.getFirstName() looks */
+        dto.setDispatchAddressName(DispatchAddress.salesforceAddressName(dispatchAddress.getFirstName()));
 
         dto.setTypeOfInitiative(joinMultiSelect(demand.getObservation(TYPE_OF_INITIATIVE)));
         dto.setTypeOfMaterialNeeded(joinMultiSelect(demand.getObservation(TYPE_OF_MATERIAL_NEEDED)));

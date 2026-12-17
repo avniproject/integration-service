@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -58,8 +59,9 @@ public class DemandEventWorker extends GoonjEventWorker implements ErrorRecordWo
                 throw new RuntimeException(String.format("Avni demand %s, which Salesforce demand %s was created from, not found", avniUuid, demandResponse.get("DemandId")));
             Map<String, Object> link = demand.avniDemandLink();
             /* Salesforce returns the latest demand again on every run; writing unchanged values would only touch the Avni record */
-            if (Demand.isLinked(avniDemand, link)) return;
-            logger.info(String.format("Linking demand %s to the Avni demand it was created from, uuid %s", demandResponse.get("DemandId"), avniUuid));
+            List<String> changes = Demand.linkChanges(avniDemand, link);
+            if (changes.isEmpty()) return;
+            logger.info(String.format("Linking demand %s to the Avni demand it was created from, uuid %s, changes %s", demandResponse.get("DemandId"), avniUuid, changes));
             avniSubjectRepository.patch(avniUuid, link);
             return;
         }

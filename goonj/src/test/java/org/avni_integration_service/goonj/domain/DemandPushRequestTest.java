@@ -47,8 +47,9 @@ public class DemandPushRequestTest {
         dispatchAddress = new Subject();
         dispatchAddress.setUuid("da-uuid");
         dispatchAddress.setExternalId("a1BHF000001SFADDR");
-        dispatchAddress.setFirstName("Rohit test AC - Kankarbagh - Patna - DA-4610");
-        dispatchAddress.setObservations(new HashMap<>(Map.of("Account  name", "Rohit test AC", "Account code", "ACC-270895")));
+        /* As Avni returns it: the name among the observations */
+        dispatchAddress.setObservations(new HashMap<>(Map.of("First name", "Bihar - Patna - Rohit test AC - DA-4610",
+                "Account  name", "Rohit test AC", "Account code", "ACC-270895")));
     }
 
     @Test
