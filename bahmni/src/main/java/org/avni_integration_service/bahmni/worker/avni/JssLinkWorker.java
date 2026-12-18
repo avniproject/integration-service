@@ -21,7 +21,9 @@ import org.avni_integration_service.bahmni.service.JssPatientLinkService;
 import org.avni_integration_service.bahmni.service.JssPatientLinkService.LinkResult;
 import org.avni_integration_service.bahmni.worker.bahmni.atomfeedworker.PatientEncounterEventWorker;
 import org.avni_integration_service.integration_data.domain.Constants;
+import org.avni_integration_service.integration_data.domain.IntegratingEntityStatus;
 import org.avni_integration_service.integration_data.domain.MappingMetaData;
+import org.avni_integration_service.integration_data.repository.IntegratingEntityStatusRepository;
 import org.avni_integration_service.integration_data.repository.MappingMetaDataRepository;
 import org.springframework.stereotype.Component;
 
@@ -35,6 +37,8 @@ import java.util.stream.Collectors;
 @Component
 public class JssLinkWorker {
     private static final Logger logger = Logger.getLogger(JssLinkWorker.class);
+    // bookmark row seeded by V2_5_2__JssIdUpdateLinkJobStatus.sql
+    private static final String ID_UPDATE_ENTITY_TYPE = "JssIdUpdate";
 
     /** The latest ID Update of one Avni individual, plus Bahmni IDs from their earlier ID Updates. */
     public record SubjectLink(String avniSubjectUuid, String bahmniId, Set<String> previousBahmniIds, String censusId, String idUpdateUuid) {
@@ -71,11 +75,14 @@ public class JssLinkWorker {
     private final BahmniMappingType bahmniMappingType;
     private final JssLinkErrorService linkErrorService;
     private final AvniSubjectRepository avniSubjectRepository;
+    private final IntegratingEntityStatusRepository integratingEntityStatusRepository;
 
     public JssLinkWorker(JssPatientLinkService linkService, PatientEncounterEventWorker encounterWorker, BahmniEncounterService bahmniEncounterService,
                          AvniEncounterRepository avniEncounterRepository, MappingMetaDataRepository mappingMetaDataRepository,
                          BahmniMappingGroup bahmniMappingGroup, BahmniMappingType bahmniMappingType,
-                         JssLinkErrorService linkErrorService, AvniSubjectRepository avniSubjectRepository) {
+                         JssLinkErrorService linkErrorService, AvniSubjectRepository avniSubjectRepository,
+                         IntegratingEntityStatusRepository integratingEntityStatusRepository) {
+        this.integratingEntityStatusRepository = integratingEntityStatusRepository;
         this.linkErrorService = linkErrorService;
         this.avniSubjectRepository = avniSubjectRepository;
         this.linkService = linkService;
@@ -87,8 +94,39 @@ public class JssLinkWorker {
         this.bahmniMappingType = bahmniMappingType;
     }
 
+    public void cacheRunImmutables(Constants constants) {
+        encounterWorker.cacheRunImmutables(constants);
+    }
+
+    /**
+     * Scheduled run: links everyone whose ID Update was saved or edited since the last run, then moves the bookmark.
+     * If any link failed for a passing reason (e.g. Bahmni unreachable) the bookmark stays, so the next run tries again;
+     * re-running is safe because linking an already-linked person and the catch-up sync are both repeatable.
+     */
+    public void processNewIdUpdates() {
+        IntegratingEntityStatus status = integratingEntityStatusRepository.findByEntityType(ID_UPDATE_ENTITY_TYPE);
+        Collection<GeneralEncounter> idUpdates = fetchIdUpdates(status.getReadUptoDateTime());
+        logger.info(String.format("Found %d ID Updates newer than %s", idUpdates.size(), status.getReadUptoDateTime()));
+        if (idUpdates.isEmpty()) return;
+
+        List<Report> reports = processIdUpdates(toLinks(idUpdates), false);
+        long failed = reports.stream().filter(r -> r.status != null && r.status.startsWith("FAILED")).count();
+        logger.info(String.format("Linked %d of %d individuals, %d failed and will be retried",
+                reports.stream().filter(r -> r.linked).count(), reports.size(), failed));
+        if (failed > 0) return;
+
+        idUpdates.stream().map(GeneralEncounter::getLastModifiedDate).filter(Objects::nonNull).max(Date::compareTo).ifPresent(latest -> {
+            status.setReadUptoDateTime(latest);
+            integratingEntityStatusRepository.save(status);
+        });
+    }
+
     /** Latest "Yes + Bahmni ID" ID Update per Avni individual, from ID Updates modified after {@code since}. */
     public List<SubjectLink> readIdUpdates(Date since) {
+        return toLinks(fetchIdUpdates(since));
+    }
+
+    private Collection<GeneralEncounter> fetchIdUpdates(Date since) {
         Map<String, GeneralEncounter> byUuid = new LinkedHashMap<>();
         Date from = since;
         while (true) {
@@ -99,18 +137,21 @@ public class JssLinkWorker {
             if (page.length == 0 || response.getTotalPages() <= 1 || byUuid.size() == before) break;
             from = Arrays.stream(page).map(GeneralEncounter::getLastModifiedDate).max(Date::compareTo).orElse(from);
         }
+        return byUuid.values();
+    }
 
-        Map<String, List<GeneralEncounter>> bySubject = byUuid.values().stream()
+    private List<SubjectLink> toLinks(Collection<GeneralEncounter> idUpdates) {
+        Map<String, List<GeneralEncounter>> bySubject = idUpdates.stream()
                 .filter(e -> !Boolean.TRUE.equals(e.getVoided()))
                 .collect(Collectors.groupingBy(GeneralEncounter::getSubjectId, LinkedHashMap::new, Collectors.toList()));
         List<SubjectLink> links = new ArrayList<>();
-        bySubject.forEach((subjectUuid, idUpdates) -> {
-            idUpdates.sort(Comparator.comparing(GeneralEncounter::getEncounterDateTime, Comparator.nullsFirst(Comparator.naturalOrder()))
+        bySubject.forEach((subjectUuid, subjectIdUpdates) -> {
+            subjectIdUpdates.sort(Comparator.comparing(GeneralEncounter::getEncounterDateTime, Comparator.nullsFirst(Comparator.naturalOrder()))
                     .thenComparing(GeneralEncounter::getLastModifiedDate, Comparator.nullsFirst(Comparator.naturalOrder())));
-            GeneralEncounter latestIdUpdate = idUpdates.get(idUpdates.size() - 1);
+            GeneralEncounter latestIdUpdate = subjectIdUpdates.get(subjectIdUpdates.size() - 1);
             String latest = JssPatientLinkService.bahmniIdToLink(latestIdUpdate);
             if (latest == null) return;
-            Set<String> previous = idUpdates.stream().map(JssPatientLinkService::bahmniIdToLink)
+            Set<String> previous = subjectIdUpdates.stream().map(JssPatientLinkService::bahmniIdToLink)
                     .filter(id -> id != null && !id.equals(latest)).collect(Collectors.toCollection(TreeSet::new));
             Object censusId = latestIdUpdate.getObservation(Names.IdUpdateCensusIdConcept);
             links.add(new SubjectLink(subjectUuid, latest, previous, censusId == null ? null : censusId.toString(), latestIdUpdate.getUuid()));

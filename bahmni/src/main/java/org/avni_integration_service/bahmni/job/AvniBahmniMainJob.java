@@ -8,6 +8,7 @@ import org.avni_integration_service.bahmni.client.BahmniAvniSessionFactory;
 import org.avni_integration_service.bahmni.worker.AvniBahmniErrorRecordsWorker;
 import org.avni_integration_service.bahmni.worker.avni.EnrolmentWorker;
 import org.avni_integration_service.bahmni.worker.avni.GeneralEncounterWorker;
+import org.avni_integration_service.bahmni.worker.avni.JssLinkWorker;
 import org.avni_integration_service.bahmni.worker.avni.ProgramEncounterWorker;
 import org.avni_integration_service.bahmni.worker.avni.SubjectWorker;
 import org.avni_integration_service.bahmni.worker.bahmni.*;
@@ -51,6 +52,9 @@ public class AvniBahmniMainJob {
 
     @Autowired
     private GeneralEncounterWorker generalEncounterWorker;
+
+    @Autowired
+    private JssLinkWorker jssLinkWorker;
 
     @Autowired
     private ConstantsRepository constantsRepository;
@@ -106,6 +110,11 @@ public class AvniBahmniMainJob {
             if (hasTask(tasks, IntegrationTask.BahmniPatient)) {
                 logger.info("Processing BahmniPatient");
                 getPatientWorker(allConstants).processPatients();
+            }
+            if (hasTask(tasks, IntegrationTask.JssIdUpdateLink)) {
+                logger.info("Processing JssIdUpdateLink");
+                jssLinkWorker.cacheRunImmutables(allConstants);
+                jssLinkWorker.processNewIdUpdates();
             }
             if (hasTask(tasks, IntegrationTask.BahmniEncounter)) {
                 logger.info("Processing BahmniEncounter");

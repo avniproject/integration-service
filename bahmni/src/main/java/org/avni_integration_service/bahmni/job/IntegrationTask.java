@@ -10,7 +10,8 @@ public enum IntegrationTask {
     AvniSubject, AvniEnrolment, AvniProgramEncounter, AvniGeneralEncounter,
     BahmniPatient, BahmniEncounter, BahmniLabResult,
     AvniErrorRecords, BahmniErrorRecords,
-    BahmniVisitDateFix;
+    BahmniVisitDateFix,
+    JssIdUpdateLink;
 
     public static List<IntegrationTask> getTasks(String taskNames) {
         if (taskNames.equals("all"))
