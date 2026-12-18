@@ -30,6 +30,7 @@ import csv
 import glob
 import json
 import os
+import re
 import sys
 import uuid
 import zipfile
@@ -196,6 +197,15 @@ class Builder:
             with open(DB_ANSWERS_CSV, newline="", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
                     self.db_answers.setdefault(r["question_uuid"], []).append((r["answer_uuid"], r["answer_name"]))
+        # Names already given by earlier migrations stay as they are: Avni has them, and a "[uuid]" suffix depends on
+        # which concepts were in that build, so an add-on alone could hand a taken name to a different concept
+        for path in sorted(glob.glob(os.path.join(MIGRATION_DIR, "V*__JSSBahmniFormMappings*.sql"))):
+            with open(path, encoding="utf-8") as f:
+                for concept_uuid, name in re.findall(r"\('([0-9a-f-]{36})', '((?:[^']|'')*)', ", f.read()):
+                    name = name.replace("''", "'")
+                    if name.startswith(PREFIX) and concept_uuid not in self.uuid_name:
+                        self.uuid_name[concept_uuid] = name
+                        self.name_owner.setdefault(name, concept_uuid)
 
     def avni_name(self, concept_uuid, bahmni_name):
         """Avni concept name for a Bahmni concept; made unique when Bahmni has two concepts with the same name."""

@@ -76,6 +76,7 @@ Several forms on the list live **inside** a catalogue source rather than their o
 | 37 | Bahmni's own diagnosis bookkeeping synced | "Bahmni Initial Diagnosis", "Bahmni Diagnosis Revised", "Bahmni Diagnosis Status" showed raw UUIDs | Excluded in the builder (`EXCLUDED_QUESTIONS`) |
 | 38 | Bahmni write timed out → whole run aborted | The write had actually been saved; other people were not processed | Link write re-reads the patient after a timeout before retrying; each person is processed on their own |
 | 39 | Rebuilt bundle changed a question's type | Avni rejects type changes on upload | Before every upload, compare the bundle with the org: no type changes, no name taken by another concept (`/web/concepts?name=Bahmni`) |
+| 40 | Add-on build for two forms (Dec 2026) | A name made unique in the full build ("Bahmni - Anal Dilatation [0e29f87e]") came out plain in the add-on, because its twin wasn't in the add-on's scope — the plain name already belonged to another concept in Avni | Builder now reuses the names earlier `V*__JSSBahmniFormMappings*.sql` gave each Bahmni UUID. Before every upload, compare the add-on zip with the uploaded bundle: only new concepts, no renames, no removed answers |
 | 28 | Forms judged by prerelease usage alone | Prerelease is an old copy; JSS's list reflects production | Keep every list form that has questions; only leave out forms that cannot be built, and record the reason in `final_forms.csv` (the builder writes `docs/02-final-form-status.md`) |
 
 ---
