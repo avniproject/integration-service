@@ -19,6 +19,7 @@ needs outside the code. State as of 21 Dec 2026, code on avniproject/integration
 | Plan | Built | Why |
 |---|---|---|
 | Three-layer lock on assignment: form, service, Salesforce | Two layers: the form's Edit Form Rule (editable only while Demand Status is Pending) and Salesforce's refusal. The service does not check the status itself | Salesforce refuses every edit after assignment, and the refusal is recorded as a Terminal error. A service-side check would add a third list of status values to keep in step |
+| TBD-25: can Salesforce-raised Demands be edited in Avni? | No. The Edit Form Rule blocks any Demand without a Dispatch Address: "This demand was raised in Salesforce. Please make changes in Salesforce" | The push never sends them, so an edit would be lost. Only Avni-raised Demands have a Dispatch Address; the web app does not give rules the subject's "created by" |
 | Echo guard, TBD-11 option C (hash of the last payload) recommended | Skip when the integration user created the Demand, or made the last change and the Demand has no open send error | The main job runs the push before the Demand pull (option A), so a user's edit is normally sent before the write-back lands. The open-error check covers the case where it was not |
 | Integration user recognised by display name | By username, read from Avni's `/me` | The audit block holds usernames |
 | Pull writes the code back (TBD-15 fields open) | PATCHes External ID, name (Salesforce Demand code), DemandId, AccountId, Demand Status, Dispatch Status, only when a value differs | PATCH merges observations, so nothing the user entered is touched |
@@ -41,7 +42,7 @@ needs outside the code. State as of 21 Dec 2026, code on avniproject/integration
 | Salesforce | Pending: `getDemands` to include Internal demand = Yes (scenario 14) | Not done | Goonj |
 | Salesforce | Delete test Demand `2026/ACC-270895/BHR/1499` | Not done | Goonj (staging only) |
 | Avni org | Dispatch Address subject type, registration form, privileges | Goonj Revamp UAT | Avni org bundle |
-| Avni org | Demand Registration form changes: Dispatch Address question with same-State and mobile checks, Account name auto-filled, picklists aligned with Salesforce, Edit Form Rule, approval off | Goonj Revamp UAT | Avni org bundle |
+| Avni org | Demand Registration form changes: Dispatch Address question with same-State and mobile checks, Account name auto-filled, picklists aligned with Salesforce, Edit Form Rule (Avni-raised and Pending only), approval off | Goonj Revamp UAT | Avni org bundle |
 | Avni org | Field Supervisor (Data POC) privileges: register and edit Demand, view Dispatch Address | Goonj Revamp UAT | Avni org bundle |
 | Avni org | State and District locations for every Dispatch Address | 12 addresses fail on UAT (`AddressNotFoundError`, Terminal) | Check on production before release |
 | Integration | Mapping group "Dispatch Address" and its 10 field mappings | Done | Integration bundle |
@@ -64,7 +65,5 @@ non-secret settings it copied, such as the task list and environment name) → b
 
 - Scenarios 7, 8 and 14 wait on the Salesforce changes above.
 - TBD-24: an Avni-created Demand that Salesforce voids stays live in Avni.
-- TBD-25: a Salesforce-created Demand with Demand Status Pending passes the Edit Form Rule, so it can be edited
-  in the web app, but the push never sends it. Edits to it are lost.
 - Production: count Demands created by anyone other than the current integration user. If a Data POC edits one,
   it goes to Salesforce as a new Demand.
