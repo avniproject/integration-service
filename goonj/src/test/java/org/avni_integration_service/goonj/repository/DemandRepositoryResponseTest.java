@@ -41,7 +41,7 @@ public class DemandRepositoryResponseTest {
                 "\"error\":\"Demand cannot be edited as its Demand Assignment already has a Processing Center assigned.\"}]");
 
         GoonjAvniRestException e = assertThrows(GoonjAvniRestException.class, () -> DemandRepository.checkResponse(response, List.of()));
-        /* Same text as the DemandAssignedInSalesforce error type in V2_4_12__GoonjAvniDemandPush.sql */
+        /* Same text as the DemandAssignedInSalesforce error type set up in the integration admin app */
         assertTrue(e.getMessage().contains("Demand cannot be edited as its Demand Assignment already has a Processing Center assigned"));
     }
 

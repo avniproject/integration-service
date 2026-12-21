@@ -26,7 +26,7 @@ import static org.mockito.Mockito.*;
 
 /* Runs real getDispatchAddresses records through the Salesforce -> Avni conversion */
 public class DispatchAddressTest {
-    /* Same rows as V2_4_11__GoonjDispatchAddressPull.sql */
+    /* Same rows as the Dispatch Address mappings set up in the integration admin app */
     private static final Map<String, String> MIGRATION_MAPPINGS = Map.of(
             "AccountName", "Account  name",
             "AccountCode", "Account code",
