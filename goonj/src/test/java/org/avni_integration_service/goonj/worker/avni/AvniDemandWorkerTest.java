@@ -4,6 +4,7 @@ import org.avni_integration_service.avni.client.AvniHttpClient;
 import org.avni_integration_service.avni.domain.Subject;
 import org.avni_integration_service.avni.repository.AvniIgnoredConceptsRepository;
 import org.avni_integration_service.avni.repository.AvniSubjectRepository;
+import org.avni_integration_service.goonj.GoonjEntityType;
 import org.avni_integration_service.goonj.config.GoonjContextProvider;
 import org.avni_integration_service.goonj.repository.DemandRepository;
 import org.avni_integration_service.goonj.service.AvniGoonjErrorService;
@@ -23,13 +24,15 @@ import static org.mockito.Mockito.*;
 public class AvniDemandWorkerTest {
     private static final String INTEGRATION_USER = "integration@goonj";
     private AvniDemandWorker worker;
+    private AvniGoonjErrorService errorService;
 
     @BeforeEach
     public void setUp() {
         AvniHttpClient avniHttpClient = mock(AvniHttpClient.class);
         when(avniHttpClient.get(eq("/me"), eq(Map.class))).thenReturn(ResponseEntity.ok(Map.of("name", "Goonj Integration", "username", INTEGRATION_USER)));
+        errorService = mock(AvniGoonjErrorService.class);
         worker = new AvniDemandWorker(mock(AvniSubjectRepository.class), mock(AvniIgnoredConceptsRepository.class),
-                mock(AvniGoonjErrorService.class), mock(IntegratingEntityStatusRepository.class), mock(DemandRepository.class),
+                errorService, mock(IntegratingEntityStatusRepository.class), mock(DemandRepository.class),
                 avniHttpClient, mock(ErrorClassifier.class), mock(GoonjContextProvider.class));
     }
 
@@ -46,6 +49,16 @@ public class AvniDemandWorkerTest {
     @Test
     public void salesforceCodeWrittenOntoAnAvniDemandIsNotSentBack() {
         assertTrue(worker.shouldSkip(demand("poc@goonj", INTEGRATION_USER)));
+    }
+
+    /* A user's edit failed to send, then Salesforce assigned the Demand and the pull wrote the status back before the retry */
+    @Test
+    public void failedEditIsRetriedAfterTheWriteBack() {
+        Subject demand = demand("poc@goonj", INTEGRATION_USER);
+        demand.setUuid("demand-uuid");
+        when(errorService.hasError("demand-uuid", GoonjEntityType.AvniDemand)).thenReturn(true);
+
+        assertFalse(worker.shouldSkip(demand));
     }
 
     @Test

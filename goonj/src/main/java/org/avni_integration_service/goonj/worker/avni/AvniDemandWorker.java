@@ -27,6 +27,7 @@ public class AvniDemandWorker extends SubjectWorker {
     private static final Logger logger = Logger.getLogger(AvniDemandWorker.class);
     private final DemandRepository demandRepository;
     private final AvniHttpClient avniHttpClient;
+    private final AvniGoonjErrorService avniGoonjErrorService;
     private String integrationUserName;
 
     @Autowired
@@ -44,6 +45,7 @@ public class AvniDemandWorker extends SubjectWorker {
                 logger, errorClassifier, goonjContextProvider);
         this.demandRepository = demandRepository;
         this.avniHttpClient = avniHttpClient;
+        this.avniGoonjErrorService = avniGoonjErrorService;
     }
 
     @Override
@@ -55,11 +57,15 @@ public class AvniDemandWorker extends SubjectWorker {
      * Demands that started in Salesforce were created in Avni by the Demand pull, i.e. by the integration user.
      * They are never sent back. Nor is a change the pull itself made (writing the Salesforce code and statuses
      * onto a Demand created in Avni): sending it would change Salesforce, which the pull picks up again, and so on.
+     * Unless a user's earlier edit failed to send: the write-back can land before the retry, and skipping then
+     * would clear the error and lose the edit.
      */
     @Override
     protected boolean shouldSkip(Subject subject) {
         String integrationUser = getIntegrationUserName();
-        return integrationUser.equals(subject.getCreatedBy()) || integrationUser.equals(subject.getLastModifiedBy());
+        if (integrationUser.equals(subject.getCreatedBy())) return true;
+        return integrationUser.equals(subject.getLastModifiedBy())
+                && !avniGoonjErrorService.hasError(subject.getUuid(), GoonjEntityType.AvniDemand);
     }
 
     /* The audit block on a subject names users by username (as Avni stores it), so it is read from Avni rather than config */

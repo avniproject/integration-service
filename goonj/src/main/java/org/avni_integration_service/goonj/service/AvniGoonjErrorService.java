@@ -106,6 +106,10 @@ public class AvniGoonjErrorService {
             errorRecordRepository.delete(errorRecord);
     }
 
+    public boolean hasError(String entityUUID, GoonjEntityType goonjEntityType) {
+        return errorRecordRepository.findByIntegratingEntityTypeAndEntityId(goonjEntityType.name(), entityUUID) != null;
+    }
+
     public void successfullyProcessed(String entityUUID, GoonjEntityType goonjEntityType) {
         successfullyProcessedGoonjEntity(goonjEntityType, entityUUID);
     }
