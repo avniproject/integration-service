@@ -5,6 +5,7 @@ import org.apache.log4j.Logger;
 import org.avni_integration_service.avni.SyncDirection;
 import org.avni_integration_service.avni.client.AvniHttpClient;
 import org.avni_integration_service.bahmni.client.BahmniAvniSessionFactory;
+import org.avni_integration_service.bahmni.service.JssPatientLinkService;
 import org.avni_integration_service.bahmni.worker.AvniBahmniErrorRecordsWorker;
 import org.avni_integration_service.bahmni.worker.avni.EnrolmentWorker;
 import org.avni_integration_service.bahmni.worker.avni.GeneralEncounterWorker;
@@ -55,6 +56,8 @@ public class AvniBahmniMainJob {
 
     @Autowired
     private JssLinkWorker jssLinkWorker;
+    @Autowired
+    private JssPatientLinkService jssPatientLinkService;
 
     @Autowired
     private ConstantsRepository constantsRepository;
@@ -110,6 +113,11 @@ public class AvniBahmniMainJob {
             if (hasTask(tasks, IntegrationTask.BahmniPatient)) {
                 logger.info("Processing BahmniPatient");
                 getPatientWorker(allConstants).processPatients();
+            }
+            if (hasTask(tasks, IntegrationTask.BahmniEncounter) && jssPatientLinkService.isEnabled(allConstants) && !isFirstRun) {
+                // JSS: past visits come in through the link catch-up, so the feed only needs visits from now on.
+                // Set before linking so no visit falls between the catch-up and the feed.
+                patientEncounterWorker.startAtLatestEntryIfNew();
             }
             if (hasTask(tasks, IntegrationTask.JssIdUpdateLink)) {
                 logger.info("Processing JssIdUpdateLink");

@@ -27,6 +27,10 @@ public class PatientEncounterWorker extends BaseBahmniWorker implements PatientE
         process(encounterFeedLink, eventWorker);
     }
 
+    public void startAtLatestEntryIfNew() {
+        startAtLatestEntryIfNew(encounterFeedLink);
+    }
+
     public void cacheRunImmutables(Constants constants) {
         eventWorker.cacheRunImmutables(constants);
     }
