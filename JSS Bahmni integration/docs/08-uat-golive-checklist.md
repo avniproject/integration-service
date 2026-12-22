@@ -1,99 +1,102 @@
 # UAT and Go-Live Checklist — JSS Bahmni → Avni (Phase 1)
 
-What has to be in place before UAT, and again before go-live, when the Bahmni we connect to is **JSS's own** (their pre-prod for UAT, their production for go-live) and JSS gives access through **VPN**.
-The detailed commands for each step are in [07-deployment-runbook.md](07-deployment-runbook.md); this page says *what* is needed, *from whom*, and *why*.
+What has to be in place before UAT and before go-live. As in the original plan (project tracker: "Integration Service Deployment — Linux service setup on JSS server with DB configuration"), the **integration service runs on a JSS machine**, next to their Bahmni, and we reach it through JSS's **VPN / jumpbox**.
+Detailed commands are in [07-deployment-runbook.md](07-deployment-runbook.md); this page says *what* is needed, *from whom*, and *why*.
 
 **Phase 1 scope:** only people whose Bahmni ID has been entered on the Avni "Individual ID Update" form are linked. For them, Bahmni visits (final-list forms, prescriptions, lab results) are copied into Avni as read-only "Bahmni - …" visits. The only thing written to Bahmni is the person's Avni UUID (one patient attribute).
 
+**Plan:** UAT on JSS **pre-prod**, with the service installed on a pre-prod machine. That install is also the rehearsal for production: go-live repeats the same steps on the production machine.
+
+```
+JSS network (LAN)                                    Internet
+┌─────────────────────────────────────────┐
+│  Bahmni ◄──── Integration service ──────┼──HTTPS──► Avni (prerelease for UAT,
+│                │                        │           app.avniproject.org for prod)
+│                ▼                        │
+│        Integration DB (PostgreSQL)      │
+└──────────────▲──────────────────────────┘
+               │ VPN / jumpbox (Samanvay team: install, upgrades, support)
+```
+
 ---
 
-## 1. Access — the most important thing to agree with JSS IT
+## 1. From JSS IT — once per environment (pre-prod, then production)
 
-Two different kinds of access are needed. A VPN login for a person covers only the first.
+| # | Item | Why |
+|---|---|---|
+| J1 | Linux machine or VM on the same network as Bahmni (2 CPU, 4 GB RAM, 20 GB disk is enough) — can be the Bahmni machine itself if it has room | Runs the integration service |
+| J2 | Java 17 and PostgreSQL on it (or Docker), and a sudo/deploy login for us | Service + its database |
+| J3 | VPN / jumpbox access for the Samanvay team | Install, upgrade, look at logs and errors |
+| J4 | **Outbound HTTPS** from that machine to Avni (`prerelease.avniproject.org` for UAT, `app.avniproject.org` for prod) and to AWS Cognito (Avni login) | The service writes visits into Avni |
+| J5 | Bahmni API user for the integration (read patients, encounters, concepts; edit person attributes) | The service reads Bahmni and saves the link |
+| J6 | Bahmni URL as seen from that machine (e.g. `https://<bahmni-host>`) | Service setting |
+| J7 | Person attribute type "Avni Subject UUID" (`ceddfccf-7913-4a63-b60e-d3114f867e4b`) — we give the script, they run it or let us | Where the link is stored |
+| J8 | "View in Avni" section on the patient dashboard (also committed to `jss-config` for production) | Doctors open the person in Avni from Bahmni |
+| J9 | Confirm pre-prod is a recent copy of production (Bahmni version, forms, patients) and list form changes since our 10 Dec 2026 export | UAT results must hold for production; new answers need an add-on |
+| J10 | Backup of Bahmni before J7/J8 | Rollback |
 
-| | Who uses it | What for | How |
-|---|---|---|---|
-| **A. People access** | Samanvay team (setup, checks, support) | One-time Bahmni setup, read-only DB checks, looking at patients | JSS VPN account per person |
-| **B. Service access** | Our integration server (runs every 15 min, day and night) | Reading the visit feed and patients, writing the Avni UUID | See options below |
+## 2. Avni — Samanvay (UAT org first, then production org)
 
-Our integration server runs on AWS and is shared with other projects, so a person's VPN login cannot be used by it. Options for B, in order of preference:
+| # | Item | Why |
+|---|---|---|
+| A1 | Metadata bundle + add-on uploaded | Synced visits need these forms |
+| A2 | Integration user in the org | The service writes visits as this user |
+| A3 | "Individual ID Update" Bahmni ID check `^(GAN\|SEM\|SIV\|BAM\|EME)[0-9]+$` | Bad IDs are stopped on the phone |
+| A4 | Bahmni IDs seeded for the test people (UAT) / Phase 1 people (prod) | Only seeded people are linked. For UAT, the IDs must exist in pre-prod Bahmni — agree 10–20 test people with JSS |
+| A5 | Avni web logins for doctors/testers who use "View in Avni" | The link opens Avni web |
 
-| Option | What JSS IT does | What we do | Notes |
-|---|---|---|---|
-| **1. HTTPS open to our server only** (recommended) | Allow Bahmni's HTTPS (port 443) from our server's fixed IP only | Share the IP | Simplest; nothing else on their network is exposed |
-| 2. Site-to-site VPN | Set up an IPsec VPN between their network and our AWS network | Himesh sets up the AWS side | More work on both sides; stays up permanently |
-| 3. Run the integration inside JSS | Give a machine in their network | Deploy and support it there | Most support effort for us; last resort |
+## 3. Install the service on the JSS machine — Samanvay over VPN
 
-**Only HTTPS is needed.** The service does not need the Bahmni database for Phase 1 (see section 6, note 1).
+| # | Item | Notes |
+|---|---|---|
+| S1 | Create the integration DB (`avni_int`) and DB user | Empty DB; migrations run on first start |
+| S2 | Copy the jar built from `jss_ganiyari_dev`; set it up as a Linux service (systemd), log folder `/var/log/avni-int-service` | Restarts on reboot |
+| S3 | Settings (environment file, readable only by the service): `AVNI_INT_DATASOURCE`, `AVNI_INT_DB_USER/PASSWORD`, `AVNI_INT_ENV=prod`, `OPENMRS_BASE_URL`, `OPENMRS_USER/PASSWORD` (J5), `BAHMNI_AVNI_API_URL`, `BAHMNI_AVNI_API_USER/PASSWORD` (A2), `BAHMNI_INT_APP_TASKS=JssIdUpdateLink,BahmniEncounter,BahmniErrorRecords`, `BAHMNI_SCHEDULE_CRON` (e.g. every 15 min), `BAHMNI_SCHEDULE_CRON_FULL_ERROR` (e.g. nightly) | `AVNI_INT_ENV=prod` on both pre-prod and production machines: the machine runs only JSS, so no `int_env` row is needed |
+| S4 | Start; check the log for "Bahmni: Main job SCHEDULED" | |
+| S5 | Run `deploy/avni-int-checks.sql` | Migrations, mappings, settings, bookmark |
+| S6 | Nightly `pg_dump` of the integration DB on that machine | Rollback / recovery |
 
-| Ask JSS IT | Needed for |
+The visit feed starts at "now" on the first run; past visits come in when each person is linked.
+
+## 4. Error report for JSSCP
+
+The "Bahmni link errors" report (`reports/bahmni-link-errors.sql`) reads the integration DB. With the DB inside JSS, our Metabase cannot reach it. Choose one:
+
+| Option | Effort |
 |---|---|
-| Bahmni URL for pre-prod and for production | Service settings |
-| Service access by option 1 or 2 above | Sync |
-| VPN accounts for Samanvay team members | Setup and support |
-| Is pre-prod a recent copy of production (same Bahmni version, forms, patients)? | UAT results must hold for production |
+| JSS IT runs the query (or a small script that emails the CSV) | Lowest for us |
+| JSS's own reporting tool (if any) connects to the DB | JSS IT |
+| Allow our Metabase to reach the DB (VPN/allow-list) | JSS IT + Himesh |
 
----
-
-## 2. Bahmni (JSS side) — once per environment
-
-| # | Item | Who | Why |
-|---|---|---|---|
-| B1 | Back-up / snapshot before changes | JSS | Safe rollback |
-| B2 | Bahmni API user for the integration (read patients, encounters, concepts; edit person attributes) | JSS creates, shares password privately | The service logs in as this user |
-| B3 | Person attribute type "Avni Subject UUID" (UUID `ceddfccf-7913-4a63-b60e-d3114f867e4b`, Text, not on the registration screen) | JSS runs our script, or we do it over VPN | This is where the link is stored |
-| B4 | "View in Avni" section on the patient dashboard | JSS config team (also commit to `jss-config` for production) | Doctors open the person in Avni from Bahmni |
-| B5 | Forms in Bahmni match the export our mappings were built from (10 Dec 2026 export) | JSS confirms; we compare if they changed since | A new answer that isn't mapped makes that visit fail |
-
-## 3. Avni — once per org (UAT org first, then production org)
-
-| # | Item | Who | Why |
-|---|---|---|---|
-| A1 | Metadata bundle + add-on uploaded (Bahmni forms, visit types) | Samanvay | Synced visits need these forms |
-| A2 | Integration user in the org | Samanvay | The service writes visits as this user |
-| A3 | "Individual ID Update" form has the Bahmni ID check `^(GAN\|SEM\|SIV\|BAM\|EME)[0-9]+$` | Samanvay | Bad IDs are stopped on the phone |
-| A4 | Bahmni IDs seeded for the Phase 1 people | JSSCP field team | Only seeded people are linked |
-| A5 | Avni web logins for doctors/testers who use "View in Avni" | Samanvay | The link opens Avni web |
-
-**For UAT:** the IDs seeded in the UAT Avni org must exist in JSS pre-prod Bahmni, or nothing will link. Agree a list of 10–20 test people with JSS.
-
-## 4. Integration DB and service — Samanvay / Himesh
-
-| # | Item | Who | Why |
-|---|---|---|---|
-| S1 | Back up the integration DB | Himesh | Rollback |
-| S2 | `int_env` row for Bahmni equal to the server's `AVNI_INT_ENV` (prerelease: `deploy/bahmni-int-env-prerelease.sql`; production needs none, default is `prod`) | Samanvay script, Himesh runs | Otherwise the Bahmni job is never scheduled |
-| S3 | Settings: `OPENMRS_BASE_URL`, `OPENMRS_USER`/`PASSWORD` (B2), `BAHMNI_AVNI_API_*` (A2), `BAHMNI_INT_APP_TASKS=JssIdUpdateLink,BahmniEncounter,BahmniErrorRecords`, `BAHMNI_SCHEDULE_CRON` | Himesh | Passwords are never put in the code |
-| S4 | Deploy branch `jss_ganiyari_dev` (migrations run on start) | Himesh | |
-| S5 | Read-only checks `deploy/avni-int-checks.sql` | Samanvay | Confirms migrations, mappings, bookmark |
-
-## 5. First run and UAT
+## 5. UAT checks (on pre-prod)
 
 | # | Check | Pass when |
 |---|---|---|
-| U1 | Startup log | "Bahmni: Main job SCHEDULED" |
-| U2 | Link a test person (seed ID in Avni) | After the next run: "Avni Subject UUID" set on the Bahmni patient; "View in Avni" opens the right person |
-| U3 | Past visits | That person's earlier Bahmni visits appear in Avni as "Bahmni - …" visits with the right answers |
+| U1 | Service starts | "Bahmni: Main job SCHEDULED" in the log |
+| U2 | Link a test person | Next run: "Avni Subject UUID" set on the Bahmni patient; "View in Avni" opens the right person |
+| U3 | Past visits | That person's earlier Bahmni visits appear in Avni with the right answers |
 | U4 | New visit | A visit entered in Bahmni after linking appears in Avni within one run |
-| U5 | Edited visit | Changing a Bahmni visit updates the same Avni visit (no duplicate) |
-| U6 | Unlinked person | Their visits do **not** appear in Avni, and no error is recorded |
-| U7 | Wrong ID / ID not in Bahmni / same ID on two people | Shows in the "Bahmni link errors" report; nothing linked |
-| U8 | Corrected ID | Editing the ID Update re-links to the right patient and removes the link from the old one |
+| U5 | Edited visit | Updates the same Avni visit (no duplicate) |
+| U6 | Unlinked person | Their visits do **not** appear in Avni |
+| U7 | Wrong ID / not in Bahmni / same ID on two people | Shows in the link-error report; nothing linked |
+| U8 | Corrected ID | Re-links to the right patient; old patient unlinked |
 | U9 | Prescriptions and lab results | Appear as "Bahmni - Medication" and "Bahmni - All_Tests_and_Panels" |
-| U10 | Fields are read-only and the Bahmni visit types cannot be started by hand in Avni | |
+| U10 | Synced visits are read-only and can't be started by hand in Avni | |
 
-UAT sign-off by JSS (doctors + JSSCP) on U2–U10.
+Sign-off by JSS (doctors + JSSCP) on U2–U10.
 
-## 6. Go-live differences
+## 6. Go-live
+
+Repeat sections 1–3 on the **production** machine, with these differences:
 
 | Item | UAT | Go-live |
 |---|---|---|
-| Bahmni | JSS pre-prod | JSS production (same access steps, section 1) |
+| Bahmni | JSS pre-prod | JSS production |
 | Avni | prerelease, JSSCP_UAT_Org | app.avniproject.org, JSSCP production org |
-| Bundle | current bundle | Rebuilt from production Bahmni data if forms changed since UAT |
-| Integration DB change | Himesh | Script reviewed on the card, Himesh opens a write window, we run it |
-| First run | Small | Processes every existing ID Update and copies all past visits — plan a quiet time, expect hours |
+| Bundle | current bundle | Rebuilt or add-on if production forms changed since UAT (J9) |
+| First run | Small | Links every existing ID Update and copies their past visits — plan a quiet time, expect hours |
 
 **Notes**
-1. **Lab results:** the separate lab-results task (`BahmniLabResult`) reads the Bahmni database directly, and is not set up for JSS (no lab SQL file, no bookmark). It is left out of the task list. Past lab results still arrive when a person is linked (the catch-up reads all their visits through HTTPS). Whether *new* lab results arrive through the visit feed must be checked in UAT (U9); if not, it is a Phase 2 item, done over HTTPS rather than database access.
+1. **Lab results:** the separate `BahmniLabResult` task (direct Bahmni DB query) isn't set up for JSS and is left out. Past lab results arrive with the link catch-up; whether new ones arrive through the visit feed is checked in U9. If not, it is a Phase 2 item. (Running inside JSS, DB access would be possible if it is needed.)
 2. Photos/PDFs (e.g. ECG images) are not synced in Phase 1.
+3. Upgrades: build the jar from the branch, copy it over VPN, restart the service. Himesh's jumpbox Makefile commands (tracker: "Makefile Commands … used via Jumpbox") should be reused if they cover this.

@@ -3,6 +3,8 @@
 Step-by-step order for setting up the integration on an environment. Do the steps in order; each has a check.
 Prerelease first; production follows the same steps (differences are marked **Prod**).
 
+> **Where the service runs:** the original plan is a JSS machine next to their Bahmni (UAT on JSS pre-prod, then production), reached over VPN. What JSS must provide and the install steps for that setup are in [08-uat-golive-checklist.md](08-uat-golive-checklist.md); the steps below still apply for the Bahmni, Avni and checks parts.
+
 > The JSS work lives on branch `jss_ganiyari_dev` and is **never merged into `main`** (`main` is merged *into* this branch to stay current). Deploy from this branch.
 
 ---
