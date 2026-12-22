@@ -186,8 +186,7 @@ public class IntegrationJobScheduler {
     private boolean scheduleBahmni() {
         logger.info("--- Bahmni Module ---");
         
-        // Environment validation - Bahmni integration should only run in production environment
-        if (!validateEnvironment("Bahmni", "prod")) {
+        if (!validateEnvironment("Bahmni", getBahmniEnvironment())) {
             return false;
         }
         
@@ -207,6 +206,14 @@ public class IntegrationJobScheduler {
             logger.info(String.format("Bahmni: Error job SKIPPED - invalid cron: %s", bahmniCronError));
         }
         return scheduled;
+    }
+
+    // int_env from integration_system_config, like the other modules; "prod" when not configured (earlier behaviour)
+    private String getBahmniEnvironment() {
+        List<IntegrationSystem> bahmniSystems = integrationSystemRepository.findAllBySystemType(IntegrationSystem.IntegrationSystemType.bahmni);
+        if (bahmniSystems.isEmpty()) return "prod";
+        String dbEnv = integrationSystemConfigRepository.getInstanceConfiguration(bahmniSystems.get(0)).getConfigValue("int_env");
+        return dbEnv == null || dbEnv.isBlank() ? "prod" : dbEnv;
     }
 
     private boolean validateEnvironment(String systemName, String dbEnv) {
