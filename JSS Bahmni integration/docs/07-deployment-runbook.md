@@ -72,7 +72,8 @@ Environment variables on the integration server (credentials never go into the r
 | `OPENMRS_USER` / `OPENMRS_PASSWORD` | Bahmni API user for the integration |
 | `BAHMNI_AVNI_API_URL` | `https://prerelease.avniproject.org:443` / **Prod** `https://app.avniproject.org:443` |
 | `BAHMNI_AVNI_API_USER` / `BAHMNI_AVNI_API_PASSWORD` | Avni integration user (Step 3.4) |
-| `BAHMNI_INT_APP_TASKS` | `JssIdUpdateLink,BahmniEncounter,BahmniLabResult,BahmniErrorRecords` *(link job: being built)* |
+| `BAHMNI_INT_APP_TASKS` | `JssIdUpdateLink,BahmniEncounter,BahmniErrorRecords` (not `BahmniLabResult`: it needs Bahmni DB access and isn't set up for JSS — see 08, note 1) |
+| `AVNI_INT_ENV` | Must equal the Bahmni `int_env` row; non-prod servers run `deploy/bahmni-int-env-prerelease.sql` (value adjusted to the server's `AVNI_INT_ENV`) |
 | `BAHMNI_SCHEDULE_CRON` | How often the jobs run, e.g. every 15 minutes |
 
 Deploy branch `jss_ganiyari_dev`. On start, the integration service applies the JSS migrations automatically: `V2_5_0` (form/answer mappings and settings), `V2_5_1` (link-error types), `V2_5_2` (link job bookmark).
