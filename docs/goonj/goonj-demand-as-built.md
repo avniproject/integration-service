@@ -25,7 +25,7 @@ needs outside the code. State as of 21 Dec 2026, code on avniproject/integration
 | Pull writes the code back (TBD-15 fields open) | PATCHes External ID, name (Salesforce Demand code), DemandId, AccountId, Demand Status, Dispatch Status, only when a value differs | PATCH merges observations, so nothing the user entered is touched |
 | Form rule stops the same kit type + sub type twice (TBD-26) | The integration rejects such a Demand with an error | Kept the form simple. Line SourceId is `uuid#kitType#subType` |
 | Dispatch Address filtered by State in the picker (TBD-19) | A validation on the Dispatch Address question: "Choose a Dispatch Address in the same State as this Demand" | The web app picker can't filter a Subject question by location |
-| Webapp only, by privileges | Same, plus a rule on the first form element that blocks the mobile app (`titleLineage` is present only in the web app) | Field Supervisors use the mobile app for other work, so privileges alone can't keep Demands off it |
+| Webapp only, by privileges | Same, plus a rule on the first form element that blocks the mobile app (`titleLineage` is present only in the web app). On a phone, a Demand opens for viewing; the Edit Form Rule still applies, and anything it allows stops at the mobile block (checked 22 Dec) | Field Supervisors use the mobile app for other work, so privileges alone can't keep Demands off it |
 | "Reference of Team" field | Removed from the Avni form. "Reference Team-Others" (text) is the only reference field | In Salesforce it is a lookup to Goonj employee records, which Avni does not have |
 | Setup by migration | Setup by integration bundle, bookmarks by hand at release | Goonj-only settings are not migrations (review on #142) |
 
@@ -40,6 +40,7 @@ needs outside the code. State as of 21 Dec 2026, code on avniproject/integration
 | Salesforce | Pending: Kit Sub Type required only for kit types that have sub types (scenario 7, S2S) | Not done | Goonj |
 | Salesforce | Pending: non-kit lines without Kit Sub Type and quantity (scenario 8) | Not done | Goonj |
 | Salesforce | Pending: `getDemands` to include Internal demand = Yes (scenario 14) | Not done | Goonj |
+| Salesforce | Pending: allow "Raw material" in Type of material needed for Demands. It is in the field's picklist but rejected ("bad value for restricted picklist field"), likely not enabled for the Demand record type. Also check "Product replenishment (like sujni)" and "Material replenishment" | Not done | Goonj |
 | Salesforce | Delete test Demand `2026/ACC-270895/BHR/1499` | Not done | Goonj (staging only) |
 | Avni org | Dispatch Address subject type, registration form, privileges | Goonj Revamp UAT | Avni org bundle |
 | Avni org | Demand Registration form changes: Dispatch Address question with same-State and mobile checks, Account name auto-filled, picklists aligned with Salesforce, Edit Form Rule (Avni-raised and Pending only), approval off | Goonj Revamp UAT | Avni org bundle |
@@ -63,7 +64,7 @@ non-secret settings it copied, such as the task list and environment name) → b
 
 ## Still open
 
-- Scenarios 7, 8 and 14 wait on the Salesforce changes above.
+- Scenarios 7, 8 and 14, and the Raw material option, wait on the Salesforce changes above.
 - TBD-24: an Avni-created Demand that Salesforce voids stays live in Avni.
 - Production: count Demands created by anyone other than the current integration user. If a Data POC edits one,
   it goes to Salesforce as a new Demand.
