@@ -120,7 +120,7 @@ public class AvniGoonjErrorRecordsWorker {
         int integrationSystemId = goonjContextProvider.get().getIntegrationSystem().getId();
         Map<ErrorTypeFollowUpStep, Long> errorTypeFollowUpStepLongMap = new HashMap<>();
         for (ErrorTypeFollowUpStep followUpStep: ErrorTypeFollowUpStep.values()) {
-            long numberOfErrors = errorRecordLogRepository.countByLoggedAtIsBetweenAndErrorTypeFollowUpStepAndErrorRecordIntegrationSystemId(
+            long numberOfErrors = errorRecordLogRepository.countByLoggedAtAfterAndLoggedAtUpToAndErrorTypeFollowUpStepAndErrorRecordIntegrationSystemId(
                     goonjErrorRecordLogIES.getReadUptoDateTime(), lastErrorRecordLog.getLoggedAt(), String.valueOf(followUpStep.ordinal()), integrationSystemId);
             errorTypeFollowUpStepLongMap.put(followUpStep, numberOfErrors);
         }

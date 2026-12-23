@@ -28,8 +28,9 @@ public interface ErrorRecordLogRepository extends PagingAndSortingRepository<Err
     Page<ErrorRecordLog> findAllByLoggedAtAfterAndErrorRecordIntegrationSystem(Date start, IntegrationSystem integrationSystem, Pageable pageable);
     Page<ErrorRecordLog> findAllByErrorRecordIntegrationSystem(IntegrationSystem currentIntegrationSystem, Pageable pageable);
 
-    @Query(value = "select count(erl.*) from error_record_log erl join error_type et on erl.error_type_id = et.id join error_record er on erl.error_record_id = er.id where erl.logged_at >= :startDate and erl.logged_at <= :endDate and et.follow_up_step = :errorTypeFollowUpStep and er.integration_system_id = :integrationSystemId", nativeQuery = true)
-    long countByLoggedAtIsBetweenAndErrorTypeFollowUpStepAndErrorRecordIntegrationSystemId(
+    // startDate is exclusive: it is the last log already counted, so a run with no new logs counts nothing
+    @Query(value = "select count(erl.*) from error_record_log erl join error_type et on erl.error_type_id = et.id join error_record er on erl.error_record_id = er.id where erl.logged_at > :startDate and erl.logged_at <= :endDate and et.follow_up_step = :errorTypeFollowUpStep and er.integration_system_id = :integrationSystemId", nativeQuery = true)
+    long countByLoggedAtAfterAndLoggedAtUpToAndErrorTypeFollowUpStepAndErrorRecordIntegrationSystemId(
             Date startDate, Date endDate, String errorTypeFollowUpStep, int integrationSystemId);
 
     ErrorRecordLog findTopByOrderByLoggedAtDesc();
