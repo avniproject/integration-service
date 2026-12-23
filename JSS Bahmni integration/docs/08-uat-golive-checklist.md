@@ -26,7 +26,7 @@ JSS network (LAN)                                    Internet
 |---|---|---|
 | J1 | Linux machine or VM on the same network as Bahmni (2 CPU, 4 GB RAM, 20 GB disk is enough) — can be the Bahmni machine itself if it has room | Runs the integration service |
 | J2 | Java 17 and PostgreSQL on it (or Docker), and a sudo/deploy login for us | Service + its database |
-| J3 | VPN / jumpbox access for the Samanvay team | Install, upgrade, look at logs and errors |
+| J3 | VPN / jumpbox access for the Samanvay team — VPN: one shared profile, setup in [09-jss-vpn-access.md](09-jss-vpn-access.md) | Install, upgrade, look at logs and errors |
 | J4 | **Outbound HTTPS** from that machine to Avni (`prerelease.avniproject.org` for UAT, `app.avniproject.org` for prod) and to AWS Cognito (Avni login) | The service writes visits into Avni |
 | J5 | Bahmni API user for the integration (read patients, encounters, concepts; edit person attributes) | The service reads Bahmni and saves the link |
 | J6 | Bahmni URL as seen from that machine (e.g. `https://<bahmni-host>`) | Service setting |
@@ -46,6 +46,8 @@ JSS network (LAN)                                    Internet
 | A5 | Avni web logins for doctors/testers who use "View in Avni" | The link opens Avni web |
 
 ## 3. Install the service on the JSS machine — Samanvay over VPN
+
+Connect first: [09-jss-vpn-access.md](09-jss-vpn-access.md).
 
 | # | Item | Notes |
 |---|---|---|
