@@ -4,7 +4,7 @@ How an Avni team member connects to JSS's network, where the production Bahmni a
 
 > **One shared profile.** JSS IT issued one VPN profile, `JSS_Prod_himesh`. The Avni team shares it. Use this profile; do not ask JSS for your own.
 
-> **Where the files are.** The profile and its login are in the **Avni Bitwarden vault**, in the entry with `himeshr-jss-vpn.zip` attached; ask the platform team for its name. Never copy them into this repo, a doc, a chat or Drive. This repo is public.
+> **Where the files are.** The profile and its login are in the **Avni Bitwarden vault**, in the entry **JSS Bahmni Prerelease Integration Credentials**. Despite its name, it also holds the production VPN. Never copy them into this repo, a doc, a chat or Drive. This repo is public.
 
 > **Only a person connects.** Do not run the VPN for an AI session or an automated job.
 
