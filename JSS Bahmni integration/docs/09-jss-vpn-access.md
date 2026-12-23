@@ -55,7 +55,7 @@ Use the same command whenever the background service will not connect. The servi
 | Check it is up | `make -C scripts/aws openvpn-status`, then look for a `utun` interface with an `inet` line (an IPv4 address). Ignore `utun` interfaces that show only `inet6 fe80…`; every Mac has those. The service line can say `none` while it runs |
 | Disconnect | `make -C scripts/aws openvpn-stop` |
 
-Once connected, open the Bahmni address in a browser. The address is in the vault entry's note; never write it in this repo.
+Once connected, open Bahmni in a browser. The vault entry's note has what is known about JSS's machines. If Bahmni's own address is not there yet, ask JSS IT for it (08, item J6) and add it to the note. Never write it in this repo.
 
 **Stop the service after each use.** Once started, it reconnects every time the Mac restarts, until you stop it.
 
