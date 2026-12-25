@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.avni_integration_service.tanuh.domain.TanuhConcepts.Concept.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -107,6 +109,18 @@ public class TanuhConceptsTest {
         assertFalse(concepts.hasBreastCancerScreening());
         assertTrue(concepts.hasDiabetesScreening());
         assertEquals("Diabetes Screening", concepts.name(DIABETES_SCREENING));
+    }
+
+    // Tanuh production has neither set today; a refusal here would stop every production run.
+    @Test
+    public void neitherBreastNorDiabetesRowsLoad() {
+        TanuhConcepts concepts = TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> Stream.of(TanuhConcepts.BREAST_CANCER_SCREENING_CONCEPTS, TanuhConcepts.DIABETES_SCREENING_CONCEPTS)
+                    .flatMap(Set::stream).anyMatch(concept -> concept.key().equals(row.key())));
+            return rows;
+        });
+        assertFalse(concepts.hasBreastCancerScreening());
+        assertFalse(concepts.hasDiabetesScreening());
     }
 
     @Test
