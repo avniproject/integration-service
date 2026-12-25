@@ -605,7 +605,7 @@
     "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
     "intSystemValue": "blood_glucose_device_details",
     "avniValue": "Device Details",
-    "about": "Read by the job: sent as glucose_device_details when the capture method is device_run",
+    "about": "Read by the job: sent as glucose_device_details",
     "dataTypeHint": null,
     "voided": false
   },
@@ -645,7 +645,7 @@
     "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
     "intSystemValue": "hba1c_device_details",
     "avniValue": "HbA1c device details",
-    "about": "Read by the job: sent as hba1c_device_details when the capture method is device_run",
+    "about": "Read by the job: sent as hba1c_device_details",
     "dataTypeHint": null,
     "voided": false
   },
