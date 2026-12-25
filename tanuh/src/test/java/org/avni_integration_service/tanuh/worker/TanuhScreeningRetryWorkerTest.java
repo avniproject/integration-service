@@ -72,6 +72,7 @@ public class TanuhScreeningRetryWorkerTest {
     private final FakeSentScreenings sent = new FakeSentScreenings();
     private TanuhScreeningRetryWorker retryWorker;
     private BreastCancerScreeningWorker breastCancerScreeningWorker;
+    private DiabetesScreeningWorker diabetesScreeningWorker;
 
     @BeforeEach
     public void setUp() throws Exception {
@@ -84,7 +85,8 @@ public class TanuhScreeningRetryWorkerTest {
         OralScreeningWorker worker = new OralScreeningWorker(encounters, subjects, dqs, downloader, model, errors, alerts, sent, errorRecords,
                 statuses, context, ProcessScreeningTest.CLOCK, 10);
         breastCancerScreeningWorker = new BreastCancerScreeningWorker(encounters, subjects, dqs, errors, errorRecords, statuses, context, ProcessScreeningTest.CLOCK, 10);
-        retryWorker = new TanuhScreeningRetryWorker(errorRecords, encounters, worker, breastCancerScreeningWorker, errors, context);
+        diabetesScreeningWorker = new DiabetesScreeningWorker(encounters, subjects, dqs, errors, errorRecords, statuses, context, ProcessScreeningTest.CLOCK, 10);
+        retryWorker = new TanuhScreeningRetryWorker(errorRecords, encounters, worker, breastCancerScreeningWorker, diabetesScreeningWorker, errors, context);
         lenient().when(subjects.getSubjectOrThrow(anyString())).thenReturn(patient(false));
         // Tanuh's model service takes every screening unless a test says otherwise.
         lenient().when(model.submit(anyString(), anyList(), any())).thenReturn(new Submission(Submission.Outcome.ACCEPTED, "{}"));
@@ -862,6 +864,95 @@ public class TanuhScreeningRetryWorkerTest {
         }));
         encounters.add("b1", BreastCancerScreeningWorkerTest.BREAST_CANCER_SCREENING_TYPE, Map.of());
         ErrorRecord record = waiting("b1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertFalse(retryWorker.processWaiting());
+
+        verify(errorRecords, never()).delete(any());
+        verifyNoInteractions(dqs, model);
+    }
+
+    // A diabetes screening, of either form, is retried as a breast cancer screening is: checked again, its verdict written,
+    // and it stops waiting.
+    @Test
+    public void aWaitingDiabetesScreeningIsCheckedAndStopsWaiting() {
+        encounters.add("d1", DiabetesScreeningWorkerTest.DIABETES_SCREENING_TYPE, Map.of("Blood Glucose capture method", "Device run",
+                "Blood Glucose value from device", 145));
+        encounters.add("t1", DiabetesScreeningWorkerTest.TYPE_1_DIABETES_SCREENING_TYPE, Map.of());
+        when(dqs.submit(eq(DqsClient.DIABETES_SCREENING), anyMap())).thenReturn(DiabetesScreeningWorkerTest.passed());
+        ErrorRecord diabetes = waiting("d1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        ErrorRecord type1 = waiting("t1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(diabetes, type1);
+
+        assertTrue(retryWorker.processWaiting());
+
+        assertEquals(List.of("d1", "t1"), encounters.patchedUuids);
+        assertEquals(List.of(ProcessScreeningTest.verdict("QC Pass"), ProcessScreeningTest.verdict("QC Pass")), encounters.patchBodies);
+        verify(errorRecords).delete(diabetes);
+        verify(errorRecords).delete(type1);
+        verify(dqs, never()).submit(eq(DqsClient.ORAL_SCREENING), anyMap());
+        verify(dqs, never()).submit(eq(DqsClient.BREAST_CANCER_SCREENING), anyMap());
+        verifyNoInteractions(model);
+    }
+
+    @Test
+    public void aDiabetesScreeningTheJobWroteLastStopsWaitingWithoutASecondCheck() {
+        GeneralEncounter s = encounters.add("d1", DiabetesScreeningWorkerTest.DIABETES_SCREENING_TYPE, Map.of("QC status", "QC Pass"));
+        encounters.touch(s, JOB_USER);
+        ErrorRecord record = waiting("d1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords).delete(record);
+        verify(dqs, never()).submit(eq(DqsClient.DIABETES_SCREENING), anyMap());
+        assertTrue(encounters.patchBodies.isEmpty());
+    }
+
+    @Test
+    public void aDiabetesScreeningTheServiceStillCannotTakeKeepsWaiting() {
+        encounters.add("t1", DiabetesScreeningWorkerTest.TYPE_1_DIABETES_SCREENING_TYPE, Map.of());
+        when(dqs.submit(eq(DqsClient.DIABETES_SCREENING), anyMap())).thenThrow(new DqsException("DQS has no route for diabetes_screening t1 (404)"));
+        ErrorRecord record = waiting("t1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertFalse(retryWorker.processWaiting());
+
+        verify(errorRecords, never()).delete(any());
+        verify(errors).errorOccurred(eq("t1"), eq(TanuhErrorService.DATA_QUALITY_CALL_FAILED), anyString());
+    }
+
+    @Test
+    public void aWaitingDiabetesScreeningKeepsWaitingWhileTheCheckIsOff() {
+        IntegrationSystemConfig user = new IntegrationSystemConfig();
+        user.setKey("avni_user");
+        user.setValue(JOB_USER);
+        IntegrationSystemConfig off = new IntegrationSystemConfig();
+        off.setKey("dqs_enabled");
+        off.setValue("false");
+        IntegrationSystem system = new IntegrationSystem();
+        system.setId(15);
+        ReflectionTestUtils.setField(system, "name", "tanuh_uat_local");
+        context.set(new TanuhConfig(new IntegrationSystemConfigCollection(List.of(user, off)), system));
+        encounters.add("d1", DiabetesScreeningWorkerTest.DIABETES_SCREENING_TYPE, Map.of());
+        ErrorRecord record = waiting("d1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
+        waitingAre(record);
+
+        assertTrue(retryWorker.processWaiting());
+
+        verify(errorRecords, never()).delete(any());
+        verify(dqs, never()).submit(eq(DqsClient.DIABETES_SCREENING), anyMap());
+    }
+
+    // The diabetes rows were dropped while it waited: it keeps waiting, as a breast cancer screening does.
+    @Test
+    public void aDiabetesScreeningWithoutTheDiabetesRowsKeepsWaitingAndFailsTheRetry() {
+        context.setConcepts(TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> TanuhConcepts.DIABETES_SCREENING_CONCEPTS.stream().anyMatch(concept -> concept.key().equals(row.key())));
+            return rows;
+        }));
+        encounters.add("d1", DiabetesScreeningWorkerTest.DIABETES_SCREENING_TYPE, Map.of());
+        ErrorRecord record = waiting("d1", ErrorTypeFollowUpStep.Process, TanuhErrorService.DATA_QUALITY_CALL_FAILED);
         waitingAre(record);
 
         assertFalse(retryWorker.processWaiting());
