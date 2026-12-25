@@ -11,8 +11,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-// The names of the Oral Screening's and the Breast Cancer Screening's visit types, questions and answers, and of the
-// patient's registration questions, in Tanuh's Avni configuration, built from the organisation's mapping_metadata rows
+// The names of the Oral Screening's, the Breast Cancer Screening's and the two diabetes screenings' visit types, questions
+// and answers, and of the patient's registration questions, in Tanuh's Avni configuration, built from the organisation's mapping_metadata rows
 // (docs/tanuh-mapping-bundle). Read at the start of every run.
 public final class TanuhConcepts {
     // The flat layout of screenings captured before the repeatable groups has this many photo slots.
@@ -40,7 +40,11 @@ public final class TanuhConcepts {
 
         BREAST_CANCER_SCREENING, ANY_BREAST_SYMPTOMS, BREAST_CANCER_SCREENING_STATED_AGE, BREAST_CANCER_SCREENING_HEIGHT, BREAST_CANCER_SCREENING_WEIGHT, AGE_AT_FIRST_PERIOD,
         AGE_PERIODS_STOPPED, AGE_AT_FIRST_BIRTH, BREAST_CANCER_SCREENING_AI_RISK, HIGH_RISK, LOW_RISK, REFER_FOR_BREAST_CARE,
-        BREAST_CANCER_SCREENING_REFERRAL_FACILITY, BREAST_CANCER_SCREENING_REFERRAL_OTHER_FACILITY;
+        BREAST_CANCER_SCREENING_REFERRAL_FACILITY, BREAST_CANCER_SCREENING_REFERRAL_OTHER_FACILITY,
+
+        DIABETES_SCREENING, TYPE_1_DIABETES_SCREENING, DIABETES_SCREENING_HEIGHT, DIABETES_SCREENING_WEIGHT, DIABETES_SCREENING_BMI,
+        BLOOD_GLUCOSE_CAPTURE_METHOD, BLOOD_GLUCOSE_DEVICE_VALUE, BLOOD_GLUCOSE_DEVICE_DETAILS, BLOOD_GLUCOSE_MANUAL_VALUE,
+        HBA1C_CAPTURE_METHOD, HBA1C_DEVICE_VALUE, HBA1C_DEVICE_DETAILS, HBA1C_MANUAL_VALUE, DEVICE_RUN, MANUAL_RUN;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -55,6 +59,17 @@ public final class TanuhConcepts {
             Concept.AGE_AT_FIRST_PERIOD, Concept.AGE_PERIODS_STOPPED, Concept.AGE_AT_FIRST_BIRTH, Concept.BREAST_CANCER_SCREENING_AI_RISK,
             Concept.HIGH_RISK, Concept.LOW_RISK, Concept.REFER_FOR_BREAST_CARE, Concept.BREAST_CANCER_SCREENING_REFERRAL_FACILITY,
             Concept.BREAST_CANCER_SCREENING_REFERRAL_OTHER_FACILITY));
+
+    // The same for Diabetes Screening and Type 1 Diabetes Screening, which share their questions' names and are taken up
+    // together.
+    public static final Set<Concept> DIABETES_SCREENING_CONCEPTS = Collections.unmodifiableSet(EnumSet.of(Concept.DIABETES_SCREENING,
+            Concept.TYPE_1_DIABETES_SCREENING, Concept.DIABETES_SCREENING_HEIGHT, Concept.DIABETES_SCREENING_WEIGHT, Concept.DIABETES_SCREENING_BMI,
+            Concept.BLOOD_GLUCOSE_CAPTURE_METHOD, Concept.BLOOD_GLUCOSE_DEVICE_VALUE, Concept.BLOOD_GLUCOSE_DEVICE_DETAILS,
+            Concept.BLOOD_GLUCOSE_MANUAL_VALUE, Concept.HBA1C_CAPTURE_METHOD, Concept.HBA1C_DEVICE_VALUE, Concept.HBA1C_DEVICE_DETAILS,
+            Concept.HBA1C_MANUAL_VALUE, Concept.DEVICE_RUN, Concept.MANUAL_RUN));
+
+    // Each set's rows come all together or not at all.
+    private static final List<Set<Concept>> OPTIONAL_CONCEPTS = List.of(BREAST_CANCER_SCREENING_CONCEPTS, DIABETES_SCREENING_CONCEPTS);
 
     private final Map<Concept, String> names;
 
@@ -82,10 +97,10 @@ public final class TanuhConcepts {
                 faults.add(where + " must hold the photo number as one %d and no other %; write a literal % as %%");
             else names.put(concept, name);
         }
-        boolean anyBreastCancerScreeningRow = BREAST_CANCER_SCREENING_CONCEPTS.stream().anyMatch(given::contains);
         List<String> missing = new ArrayList<>();
         for (Concept concept : Concept.values())
-            if (!given.contains(concept) && (anyBreastCancerScreeningRow || !BREAST_CANCER_SCREENING_CONCEPTS.contains(concept))) missing.add(concept.key());
+            if (!given.contains(concept) && OPTIONAL_CONCEPTS.stream().filter(set -> set.contains(concept))
+                    .allMatch(set -> set.stream().anyMatch(given::contains))) missing.add(concept.key());
         if (!missing.isEmpty()) faults.add("no row for " + String.join(", ", missing));
         if (!faults.isEmpty()) throw new IllegalArgumentException("Tanuh mapping: " + String.join("; ", faults));
         return new TanuhConcepts(names);
@@ -116,6 +131,11 @@ public final class TanuhConcepts {
     // Whether the organisation's rows name the Breast Cancer Screening, so its screenings are checked.
     public boolean hasBreastCancerScreening() {
         return names.containsKey(Concept.BREAST_CANCER_SCREENING);
+    }
+
+    // Whether the organisation's rows name the diabetes screenings, so both are checked.
+    public boolean hasDiabetesScreening() {
+        return names.containsKey(Concept.DIABETES_SCREENING);
     }
 
     // A name of the flat photo layout, for the photo's number.
