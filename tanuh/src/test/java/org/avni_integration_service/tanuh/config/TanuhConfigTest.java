@@ -52,6 +52,16 @@ public class TanuhConfigTest {
         assertEquals(Set.of("ST-001", "QC-030"), configWith("breast_cancer_screening_qc_fail_rules", "SL-001").getQcFailRules());
     }
 
+    @Test
+    public void theRulesThatFailADiabetesScreeningAreTheirOwnList() {
+        assertEquals(Set.of("ST-001"), configWith("qc_fail_rules", "SL-001").getDiabetesScreeningQcFailRules());
+        assertEquals(Set.of("ST-001"), configWith("breast_cancer_screening_qc_fail_rules", "SL-001").getDiabetesScreeningQcFailRules());
+        assertEquals(Set.of("ST-001"), configWith("diabetes_screening_qc_fail_rules", " , ").getDiabetesScreeningQcFailRules(), "no id in it");
+        assertEquals(Set.of("ST-001", "samvit-uat:DIAB-001"), configWith("diabetes_screening_qc_fail_rules", "ST-001, samvit-uat:DIAB-001").getDiabetesScreeningQcFailRules());
+        assertEquals(Set.of("ST-001", "QC-030"), configWith("diabetes_screening_qc_fail_rules", "SL-001").getQcFailRules());
+        assertEquals(Set.of("ST-001"), configWith("diabetes_screening_qc_fail_rules", "SL-001").getBreastCancerScreeningQcFailRules());
+    }
+
     // Off only when the setting says false, so a missing or mistyped row keeps the check and its failures in sight.
     @Test
     public void theDataQualityCheckIsOnUnlessTheSettingSaysFalse() {
