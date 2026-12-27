@@ -16,17 +16,21 @@ public class TanuhConfig {
     public static final String DEFAULT_QC_FAIL_RULES = "ST-001,QC-030";
     // The same for a breast cancer screening, which has no photos: no visit time or one in the future.
     public static final String DEFAULT_BREAST_CANCER_SCREENING_QC_FAIL_RULES = "ST-001";
+    // The same for a diabetes screening, of either form.
+    public static final String DEFAULT_DIABETES_SCREENING_QC_FAIL_RULES = "ST-001";
 
     private final IntegrationSystemConfigCollection integrationSystemConfigCollection;
     private final ContextIntegrationSystem integrationSystem;
     private final Set<String> qcFailRules;
     private final Set<String> breastCancerScreeningQcFailRules;
+    private final Set<String> diabetesScreeningQcFailRules;
 
     public TanuhConfig(IntegrationSystemConfigCollection integrationSystemConfigCollection, IntegrationSystem integrationSystem) {
         this.integrationSystemConfigCollection = integrationSystemConfigCollection;
         this.integrationSystem = new ContextIntegrationSystem(integrationSystem);
         this.qcFailRules = readQcFailRules("qc_fail_rules", DEFAULT_QC_FAIL_RULES);
         this.breastCancerScreeningQcFailRules = readQcFailRules("breast_cancer_screening_qc_fail_rules", DEFAULT_BREAST_CANCER_SCREENING_QC_FAIL_RULES);
+        this.diabetesScreeningQcFailRules = readQcFailRules("diabetes_screening_qc_fail_rules", DEFAULT_DIABETES_SCREENING_QC_FAIL_RULES);
     }
 
     private String getStringConfigValue(String key, String defaultValue) {
@@ -132,6 +136,11 @@ public class TanuhConfig {
     // run, which the service gives no outcome for, so the two are kept apart.
     public Set<String> getBreastCancerScreeningQcFailRules() {
         return breastCancerScreeningQcFailRules;
+    }
+
+    // The same for a diabetes screening, from diabetes_screening_qc_fail_rules, kept apart for the same reason.
+    public Set<String> getDiabetesScreeningQcFailRules() {
+        return diabetesScreeningQcFailRules;
     }
 
     // The Avni user the high-risk model service writes its result as; null when not set. A screening it changed last

@@ -528,5 +528,155 @@
     "about": "Read by the job: the facility written in when it is not listed, sent as place_of_referral_id when no hospital was chosen",
     "dataTypeHint": null,
     "voided": false
+  },
+  {
+    "uuid": "aa13b1ec-da3c-563f-b0e0-6a2ed523e5b4",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "diabetes_screening",
+    "avniValue": "Diabetes Screening",
+    "about": "The visit type whose completed visits the job sends to the data quality service as diabetes_screening records, with form_name Diabetes Screening, writing the QC verdict back. A plain encounter, read from /api/encounters. Leave out every diabetes row to leave diabetes screenings alone",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "b4f3506b-17f1-5be2-b3ff-ff33b2c5a71d",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "type_1_diabetes_screening",
+    "avniValue": "Type 1 Diabetes Screening",
+    "about": "The same for the Type 1 Diabetes Screening visit type, sent with form_name Type 1 Diabetes Screening, from its own read position",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "934d0020-e777-5e5b-8988-27d13b0a59b1",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "diabetes_screening_height",
+    "avniValue": "Height",
+    "about": "Read by the job: sent as height_cm",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "3e4b91a2-4955-500b-92d8-d64c1c06c526",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "diabetes_screening_weight",
+    "avniValue": "Weight",
+    "about": "Read by the job: sent as weight_kg",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "8ad08d59-6c33-5e9e-8f60-74c27404255f",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "diabetes_screening_bmi",
+    "avniValue": "BMI",
+    "about": "Read by the job: sent as bmi",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "15ab6fa6-1c96-5400-b3f5-69d27a719697",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "blood_glucose_capture_method",
+    "avniValue": "Blood Glucose capture method",
+    "about": "Read by the job: device_run or manual_run, which says which of the two glucose values is sent as glucose_value",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "6ba17537-89fc-54c8-97ec-e3c3f110c344",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "blood_glucose_device_value",
+    "avniValue": "Blood Glucose value from device",
+    "about": "Read by the job: sent as glucose_value when the capture method is device_run",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "dab41f15-dacb-5381-b32e-ab7fe4b9df61",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "blood_glucose_device_details",
+    "avniValue": "Device Details",
+    "about": "Read by the job: sent as glucose_device_details",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "666fa3b5-f6e6-5027-ad4b-b3e90970c8c7",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "blood_glucose_manual_value",
+    "avniValue": "Blood Glucose value entered manually",
+    "about": "Read by the job: sent as glucose_value when the capture method is manual_run",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "b5e261b6-cf79-5a47-bd1a-8df66b16d676",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "hba1c_capture_method",
+    "avniValue": "HbA1c capture method",
+    "about": "Read by the job: device_run or manual_run, which says which of the two HbA1c values is sent as hba1c_value",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "2bef5895-d635-5a70-acf4-d71045387af5",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "hba1c_device_value",
+    "avniValue": "HbA1c value from device",
+    "about": "Read by the job: sent as hba1c_value when the capture method is device_run",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "a0003a84-82e4-549d-bedb-8fca1e5daca0",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "hba1c_device_details",
+    "avniValue": "HbA1c device details",
+    "about": "Read by the job: sent as hba1c_device_details",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "57fb3e70-67eb-5168-842d-4aba46ec7b38",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "hba1c_manual_value",
+    "avniValue": "HbA1c value entered manually",
+    "about": "Read by the job: sent as hba1c_value when the capture method is manual_run",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "32c0f38e-47bd-5aff-8e89-7c3e9e65b1cb",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "device_run",
+    "avniValue": "Device run",
+    "about": "Read by the job: the capture method answer for a reading from the device",
+    "dataTypeHint": null,
+    "voided": false
+  },
+  {
+    "uuid": "b5d3384f-cbef-50ae-a96c-b095c3c3cc8f",
+    "mappingGroupUuid": "d41712c8-beec-4019-b03b-70fcfe0907b6",
+    "mappingTypeUuid": "1acc87b6-48b2-432d-9762-506e9513f779",
+    "intSystemValue": "manual_run",
+    "avniValue": "Manual run",
+    "about": "Read by the job: the capture method answer for a reading typed in",
+    "dataTypeHint": null,
+    "voided": false
   }
 ]

@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.avni_integration_service.tanuh.domain.TanuhConcepts.Concept.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -66,6 +68,59 @@ public class TanuhConceptsTest {
             return rows;
         }));
         assertTrue(e.getMessage().contains("no row for breast_cancer_screening_height, high_risk"), e.getMessage());
+    }
+
+    // An organisation without the diabetes screenings' rows, such as Tanuh UAT between this build's deploy and its
+    // bundle import, still loads, and its diabetes screenings are left alone.
+    @Test
+    public void theDiabetesScreeningRowsAreAllOrNone() {
+        TanuhConcepts withoutDiabetesScreening = TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> TanuhConcepts.DIABETES_SCREENING_CONCEPTS.stream().anyMatch(concept -> concept.key().equals(row.key())));
+            return rows;
+        });
+        assertFalse(withoutDiabetesScreening.hasDiabetesScreening());
+        assertEquals("QC Pass", withoutDiabetesScreening.name(QC_PASS));
+        assertTrue(TanuhConceptsFixture.defaults().hasDiabetesScreening());
+
+        // Named in the order the job declares them, which here is not alphabetical.
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> row.key().equals("blood_glucose_capture_method") || row.key().equals("diabetes_screening_bmi"));
+            return rows;
+        }));
+        assertTrue(e.getMessage().contains("no row for diabetes_screening_bmi, blood_glucose_capture_method"), e.getMessage());
+    }
+
+    @Test
+    public void breastRowsWithoutDiabetesRowsLoad() {
+        TanuhConcepts concepts = TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> TanuhConcepts.DIABETES_SCREENING_CONCEPTS.stream().anyMatch(concept -> concept.key().equals(row.key())));
+            return rows;
+        });
+        assertTrue(concepts.hasBreastCancerScreening());
+        assertFalse(concepts.hasDiabetesScreening());
+    }
+
+    @Test
+    public void diabetesRowsWithoutBreastRowsLoad() {
+        TanuhConcepts concepts = TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> TanuhConcepts.BREAST_CANCER_SCREENING_CONCEPTS.stream().anyMatch(concept -> concept.key().equals(row.key())));
+            return rows;
+        });
+        assertFalse(concepts.hasBreastCancerScreening());
+        assertTrue(concepts.hasDiabetesScreening());
+        assertEquals("Diabetes Screening", concepts.name(DIABETES_SCREENING));
+    }
+
+    // Tanuh production has neither set today; a refusal here would stop every production run.
+    @Test
+    public void neitherBreastNorDiabetesRowsLoad() {
+        TanuhConcepts concepts = TanuhConceptsFixture.editedBy(rows -> {
+            rows.removeIf(row -> Stream.of(TanuhConcepts.BREAST_CANCER_SCREENING_CONCEPTS, TanuhConcepts.DIABETES_SCREENING_CONCEPTS)
+                    .flatMap(Set::stream).anyMatch(concept -> concept.key().equals(row.key())));
+            return rows;
+        });
+        assertFalse(concepts.hasBreastCancerScreening());
+        assertFalse(concepts.hasDiabetesScreening());
     }
 
     @Test

@@ -1,5 +1,5 @@
 -- ============================================================
--- Tanuh high-risk model, STAGING (integration-service#134)
+-- Tanuh high-risk model, STAGING (integration-service#134, integration-service#145)
 -- Target: the PRODUCTION integration service's database (int-prod),
 --         which works against Tanuh's staging organisation, tanuh_stg, on app.avniproject.org.
 --         Staging runs there for the same reason UAT does: Tanuh's model service accepts only the AWS role
@@ -35,6 +35,8 @@
 --
 -- On an organisation whose bundle was imported before a release that adds a key, run Step 5 before deploying that
 -- release (docs/tanuh-runbook.md, "A release that adds a key").
+-- On an organisation that already runs, the diabetes screenings are added with
+-- docs/tanuh-diabetes-screening-setup.sql instead, in the order docs/tanuh-runbook.md, "Diabetes screenings", gives.
 -- ============================================================
 
 -- Step 0: a database built by migrations can leave this id sequence behind rows inserted with fixed ids.
@@ -66,7 +68,8 @@ CROSS JOIN (VALUES
     ('dqs_api_url', 'https://samvit-dqs-staging.tanuh.ai', false),
     ('dqs_tenant', 'samvit-staging', false),
     ('qc_fail_rules', 'ST-001,QC-030', false),
-    ('breast_cancer_screening_qc_fail_rules', 'ST-001', false)
+    ('breast_cancer_screening_qc_fail_rules', 'ST-001', false),
+    ('diabetes_screening_qc_fail_rules', 'ST-001', false)
 ) AS c(key, value, is_secret)
 WHERE s.name = 'tanuh_stg'
   AND NOT EXISTS (SELECT 1 FROM integration_system_config x WHERE x.integration_system_id = s.id AND x.key = c.key);
@@ -87,6 +90,20 @@ SELECT 'TanuhBreastCancerScreening', timezone('UTC', now())::timestamp(3), s.id,
 FROM integration_system s
 WHERE s.name = 'tanuh_stg'
   AND NOT EXISTS (SELECT 1 FROM integrating_entity_status x WHERE x.integration_system_id = s.id AND x.entity_type = 'TanuhBreastCancerScreening');
+
+-- The same for the two diabetes screening forms, each with its own read position, which also go to the data quality
+-- service only (docs/tanuh-runbook.md, "Diabetes screenings").
+INSERT INTO integrating_entity_status (entity_type, read_upto_date_time, integration_system_id, uuid)
+SELECT 'TanuhDiabetesScreening', timezone('UTC', now())::timestamp(3), s.id, uuid_generate_v4()
+FROM integration_system s
+WHERE s.name = 'tanuh_stg'
+  AND NOT EXISTS (SELECT 1 FROM integrating_entity_status x WHERE x.integration_system_id = s.id AND x.entity_type = 'TanuhDiabetesScreening');
+
+INSERT INTO integrating_entity_status (entity_type, read_upto_date_time, integration_system_id, uuid)
+SELECT 'TanuhType1DiabetesScreening', timezone('UTC', now())::timestamp(3), s.id, uuid_generate_v4()
+FROM integration_system s
+WHERE s.name = 'tanuh_stg'
+  AND NOT EXISTS (SELECT 1 FROM integrating_entity_status x WHERE x.integration_system_id = s.id AND x.entity_type = 'TanuhType1DiabetesScreening');
 
 -- Step 4: the reasons a screening waits. follow_up_step is read as an ordinal: '0' is Process, which the retry job
 -- tries again.

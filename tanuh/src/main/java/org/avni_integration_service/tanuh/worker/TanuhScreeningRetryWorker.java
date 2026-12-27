@@ -17,7 +17,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import java.util.Date;
 import java.util.List;
 
-// Retries every screening waiting in an error record, oral or breast cancer, as the screening is now, until it is
+// Retries every screening waiting in an error record, oral, breast cancer or diabetes, as the screening is now, until it is
 // checked or no longer needs checking. The main job leaves a screening alone while its record is open, so this is the
 // only path that checks it.
 @Component
@@ -28,16 +28,19 @@ public class TanuhScreeningRetryWorker implements ErrorRecordWorker {
     private final AvniEncounterRepository avniEncounterRepository;
     private final OralScreeningWorker oralScreeningWorker;
     private final BreastCancerScreeningWorker breastCancerScreeningWorker;
+    private final DiabetesScreeningWorker diabetesScreeningWorker;
     private final TanuhErrorService tanuhErrorService;
     private final TanuhContextProvider tanuhContextProvider;
 
     public TanuhScreeningRetryWorker(ErrorRecordRepository errorRecordRepository, AvniEncounterRepository avniEncounterRepository,
                                      OralScreeningWorker oralScreeningWorker, BreastCancerScreeningWorker breastCancerScreeningWorker,
-                                     TanuhErrorService tanuhErrorService, TanuhContextProvider tanuhContextProvider) {
+                                     DiabetesScreeningWorker diabetesScreeningWorker, TanuhErrorService tanuhErrorService,
+                                     TanuhContextProvider tanuhContextProvider) {
         this.errorRecordRepository = errorRecordRepository;
         this.avniEncounterRepository = avniEncounterRepository;
         this.oralScreeningWorker = oralScreeningWorker;
         this.breastCancerScreeningWorker = breastCancerScreeningWorker;
+        this.diabetesScreeningWorker = diabetesScreeningWorker;
         this.tanuhErrorService = tanuhErrorService;
         this.tanuhContextProvider = tanuhContextProvider;
     }
@@ -80,8 +83,9 @@ public class TanuhScreeningRetryWorker implements ErrorRecordWorker {
         }
         if (Boolean.TRUE.equals(screening.getVoided())) return settle(errorRecord, "deleted");
         if (breastCancerScreeningWorker.isBreastCancerScreening(screening)) return retryBreastCancerScreening(errorRecord, screening);
-        // Neither visit type the organisation's rows name, as when a row was renamed or the breast cancer screening rows were dropped
-        // while it waited. Retrying it as an Oral Screening would skip it and drop the record unchecked, so it keeps
+        if (diabetesScreeningWorker.isDiabetesScreening(screening)) return retryDiabetesScreening(errorRecord, screening);
+        // No visit type the organisation's rows name, as when a row was renamed or the breast cancer or diabetes screening rows
+        // were dropped while it waited. Retrying it as an Oral Screening would skip it and drop the record unchecked, so it keeps
         // waiting, and the failed retry turns the check red until the rows are put right.
         if (!tanuhContextProvider.getConcepts().name(Concept.ORAL_SCREENING).equals(screening.getEncounterType())) {
             logger.warn(String.format("Screening %s is a %s, which none of the organisation's mapping rows names: it keeps waiting until they do",
@@ -126,6 +130,15 @@ public class TanuhScreeningRetryWorker implements ErrorRecordWorker {
             return true;
         }
         return settleBy(breastCancerScreeningWorker.processScreening(screening, false), errorRecord, "checked", "no longer needs checking");
+    }
+
+    // The same for a diabetes screening, of either form.
+    private boolean retryDiabetesScreening(ErrorRecord errorRecord, GeneralEncounter screening) {
+        if (!tanuhContextProvider.get().isDataQualityCheckOn()) {
+            logger.info(String.format("Diabetes screening %s keeps waiting: the data quality check is off", screening.getUuid()));
+            return true;
+        }
+        return settleBy(diabetesScreeningWorker.processScreening(screening, false), errorRecord, "checked", "no longer needs checking");
     }
 
     // True unless the retry failed. A screening that changed while being retried had nothing written: it keeps waiting
